@@ -48,22 +48,26 @@ public final class EventDetailsView {
         return box;
     }
 
-    public void show(){
+        public void show() {
         boolean ticketed = event.purpose() == drawn.model.event.EventPurpose.TICKETED_EVENT
                 && event.visibility() == drawn.model.event.EventVisibility.PUBLIC;
         boolean canBuy = ticketed && session != null && !event.organizerId().equals(session.customer().getId());
-        ButtonType buy = new ButtonType("Buy tickets", ButtonBar.ButtonData.OK_DONE);
-        Alert dialog=canBuy
-                ? new Alert(Alert.AlertType.INFORMATION, "", buy, ButtonType.CLOSE)
-                : new Alert(Alert.AlertType.INFORMATION);
-        dialog.setTitle(event.name());dialog.setHeaderText(event.name());
         String schedule = reservation == null
                 ? event.date() + " • " + CustomerText.time(event.startTime()) + "–" + CustomerText.time(event.endTime())
                 : CustomerText.reservationSchedule(reservation);
-        VBox details=new VBox(8,new javafx.scene.layout.HBox(8, BackNavigation.button(dialog::close), Ui.muted("Event Details")),
-                new Label(CustomerText.words(event.type())+" • "+schedule),new Label("Venue: "+event.venue().name()),new Label(event.description()));
-        details.getChildren().forEach(node->{if(node instanceof Label label)label.setWrapText(true);});dialog.getDialogPane().setContent(details);dialog.getDialogPane().getStyleClass().add("customer-dialog");dialog.showAndWait();
-        if (canBuy && dialog.getResult() == buy) {
+
+        Label name = DrawNDialog.text(event.name());
+        name.getStyleClass().add("dialog-heading");
+        VBox facts = new VBox(6,
+                DrawNDialog.muted(CustomerText.words(event.type()) + " • " + schedule),
+                DrawNDialog.muted("Venue: " + event.venue().name()));
+
+        DrawNDialog dialog = new DrawNDialog("Event Details")
+                .add(name, facts, DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, DrawNDialog.text(event.description())))
+                .button("Close", DrawNDialog.Kind.SECONDARY, "close");
+        if (canBuy) dialog.button("Buy Tickets", DrawNDialog.Kind.PRIMARY, "buy");
+
+        if (dialog.showAndWait().filter("buy"::equals).isPresent()) {
             new TicketPurchaseDialog(event, services, session, refresh).show();
         }
     }

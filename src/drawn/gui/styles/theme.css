@@ -702,3 +702,69 @@
 .smoke-test-root { -fx-background-color: #FFFFFF; }
 .smoke-test-title { -fx-text-fill: #202622; -fx-font-size: 40px; -fx-font-weight: 700; }
 .smoke-test-status { -fx-text-fill: #5E6862; -fx-font-size: 14px; }
+
+/* Shared dialog card (DrawNDialog) */
+.dialog-root { -fx-background-color: transparent; -fx-padding: 24; }
+.dialog-card {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 16;
+    -fx-border-color: #DDE3DD;
+    -fx-border-width: 1;
+    -fx-border-radius: 16;
+    -fx-padding: 22;
+    -fx-spacing: 16;
+    -fx-min-width: 380;
+    -fx-pref-width: 420;
+    -fx-max-width: 460;
+    -fx-effect: dropshadow(gaussian, rgba(16, 29, 25, 0.22), 24, 0.16, 0, 8);
+}
+.dialog-title { -fx-font-size: 20px; -fx-font-weight: 700; -fx-text-fill: #101D19; }
+.dialog-heading { -fx-font-size: 22px; -fx-font-weight: 700; -fx-text-fill: #101D19; }
+.dialog-close {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: #101D19;
+    -fx-font-size: 15px;
+    -fx-min-width: 32;
+    -fx-min-height: 32;
+    -fx-background-radius: 16;
+    -fx-padding: 0;
+}
+.dialog-close:hover { -fx-background-color: #F1F3F1; }
+.dialog-icon {
+    -fx-min-width: 28; -fx-pref-width: 28; -fx-max-width: 28;
+    -fx-min-height: 28; -fx-pref-height: 28; -fx-max-height: 28;
+    -fx-background-radius: 14;
+    -fx-alignment: center;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-weight: 700;
+    -fx-font-size: 14px;
+}
+.dialog-icon-success { -fx-background-color: #2F8A4B; }
+.dialog-icon-error { -fx-background-color: #D2453F; }
+.dialog-icon-info { -fx-background-color: #E3A21A; }
+.dialog-tint { -fx-background-radius: 10; -fx-padding: 12 14; }
+.dialog-tint-success { -fx-background-color: #E8F1E6; }
+.dialog-tint-error { -fx-background-color: #FBE5E3; }
+.dialog-tint-info { -fx-background-color: #FFF1CC; }
+.dialog-buttons { -fx-spacing: 10; -fx-padding: 4 0 0 0; }
+.dialog-primary, .dialog-secondary, .dialog-danger, .dialog-danger-outline {
+    -fx-min-height: 42;
+    -fx-padding: 10 22;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-font-weight: 700;
+    -fx-cursor: hand;
+}
+.dialog-primary { -fx-background-color: #2B6A3D; -fx-border-color: #2B6A3D; -fx-text-fill: #FFFFFF; }
+.dialog-primary:hover { -fx-background-color: #235833; -fx-border-color: #235833; }
+.dialog-secondary { -fx-background-color: #FFFFFF; -fx-border-color: #C9D0CA; -fx-text-fill: #202622; }
+.dialog-secondary:hover { -fx-background-color: #F7F8F7; }
+.dialog-danger { -fx-background-color: #C94B45; -fx-border-color: #C94B45; -fx-text-fill: #FFFFFF; }
+.dialog-danger:hover { -fx-background-color: #B03E39; -fx-border-color: #B03E39; }
+.dialog-danger-outline { -fx-background-color: #FFFFFF; -fx-border-color: #D98A86; -fx-text-fill: #B03E39; }
+.dialog-danger-outline:hover { -fx-background-color: #FFF7F6; }
+.dialog-primary:focused, .dialog-secondary:focused, .dialog-danger:focused, .dialog-danger-outline:focused {
+    -fx-border-color: #557A61;
+    -fx-border-width: 1.5;
+}
