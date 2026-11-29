@@ -266,26 +266,42 @@ final class WalletPage {
         return content;
     }
 
-    private void showTransactionDetails(AccountStore.Transaction transaction, String label) {
-        Dialog<Void> dialog = new Dialog<>();
-        dialog.setTitle("Transaction details");
-        if (scroll.getScene() != null) dialog.initOwner(scroll.getScene().getWindow());
-        VBox content = new VBox(12);
-        content.getStyleClass().add("transaction-details");
-        content.getChildren().add(new HBox(8, BackNavigation.button(dialog::close), Ui.muted("Wallet  ›  Transaction Details")));
-        content.getChildren().addAll(Ui.title(label), Ui.details(
-                "Transaction reference", reference(transaction.type()),
-                "Transaction type", label,
-                "Amount", (isCredit(transaction) ? "+ " : "− ") + peso(transaction.amount().abs()),
-                "Date and time", transaction.timestamp().format(WHEN),
-                "Related event or reservation", CustomerWorkflowService.isFunding(transaction)
-                        ? "Not linked to an event or reservation." : transactionDetails(transaction),
-                "Record status", "Recorded in wallet",
-                "Balance after", peso(transaction.balanceAfter())));
-        dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().getButtonTypes().clear();
-        dialog.getDialogPane().getStyleClass().add("transaction-details-dialog");
-        dialog.show();
+        private void showTransactionDetails(AccountStore.Transaction transaction, String label) {
+        boolean credit = isCredit(transaction);
+        Label name = new Label(label);
+        name.getStyleClass().add("dialog-detail-value");
+        Label amount = new Label((credit ? "+ " : "− ") + peso(transaction.amount().abs()));
+        amount.getStyleClass().add(credit ? "dialog-amount-credit" : "dialog-amount-debit");
+        HBox summary = new HBox(10, new DashboardIcon("fi fi-rr-wallet", 20), name, Ui.grow(), amount);
+        summary.setAlignment(Pos.CENTER_LEFT);
+
+        String related = CustomerWorkflowService.isFunding(transaction)
+                ? "Not linked to an event or reservation." : transactionDetails(transaction);
+
+        new DrawNDialog("Transaction Details")
+                .add(DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, summary),
+                        detailRow("Reference No.", reference(transaction.type())),
+                        detailRow("Date and time", transaction.timestamp().format(WHEN)),
+                        detailRow("Related event or reservation", related),
+                        detailRow("Record status", "Recorded in wallet"),
+                        detailRow("Balance after", peso(transaction.balanceAfter())))
+                .button("Close", DrawNDialog.Kind.SECONDARY, "close")
+                .showAndWait();
+    }
+
+    private static HBox detailRow(String label, String value) {
+        Label left = new Label(label);
+        left.getStyleClass().add("dialog-detail-label");
+        Label right = new Label(value);
+        right.getStyleClass().add("dialog-detail-value");
+        right.setWrapText(true);
+        right.setMaxWidth(220);
+        right.setAlignment(Pos.CENTER_RIGHT);
+        right.setTextAlignment(javafx.scene.text.TextAlignment.RIGHT);
+        HBox row = new HBox(12, left, Ui.grow(), right);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("dialog-detail-row");
+        return row;
     }
 
     private String transactionDetails(AccountStore.Transaction transaction) {
@@ -311,48 +327,54 @@ final class WalletPage {
     }
 
     private void showAddFunds() {
-        Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle("Add Funds");
-        if (scroll.getScene() != null) dialog.initOwner(scroll.getScene().getWindow());
-        ButtonType confirmType = new ButtonType("Confirm Top-up", ButtonBar.ButtonData.OK_DONE);
-        dialog.getDialogPane().getButtonTypes().setAll(confirmType);
         TextField amount = Ui.field("Amount in ₱");
         amount.setId("topup-amount");
         Label preview = Ui.muted("Enter an amount to preview the top-up.");
         Label error = Ui.errorLabel();
-        Button confirm = (Button) dialog.getDialogPane().lookupButton(confirmType);
-        confirm.setId("topup-confirm");
-        confirm.getStyleClass().add("primary-button");
         amount.textProperty().addListener((observable, oldValue, value) -> {
             try { preview.setText("You are adding " + peso(Ui.amount(value, "Top-up amount")) + " to your wallet."); }
             catch (RuntimeException ex) { preview.setText("Enter an amount greater than ₱0.00."); }
         });
-        confirm.addEventFilter(ActionEvent.ACTION, event -> {
-            event.consume();
-            error.setText("");
-            confirm.setDisable(true);
-            try {
-                BigDecimal value = Ui.amount(amount.getText(), "Top-up amount");
-                if (value.signum() <= 0) throw new IllegalArgumentException("Top-up amount must be greater than ₱0.00.");
-                shell.services().accounts().topUp(shell.session().account(), value);
-                dialog.setResult(confirmType);
-                dialog.close();
-                Ui.info("Top-up successful.", "New wallet balance: " + peso(shell.session().account().getWalletBalance()));
-                refresh();
-            } catch (Exception ex) {
-                error.setText(Ui.message(ex));
-                confirm.setDisable(false);
-            }
-        });
-        VBox content = new VBox(14, new HBox(8, BackNavigation.button(dialog::close), Ui.muted("Wallet  ›  Add Funds")),
-                Ui.title("Add Funds"),
-                Ui.muted("Top up your DrawN wallet using simulated funds."), amount,
-                Ui.muted("Minimum: ₱0.01 · Maximum: ₱100,000.00"), preview, error);
-        content.setPadding(new Insets(8));
-        content.setPrefWidth(390);
-        content.getStyleClass().add("add-funds-dialog");
-        dialog.getDialogPane().setContent(content);
-        dialog.show();
+
+        Label info = DrawNDialog.text("Top up your DrawN wallet to pay for reservations, tickets, and other event fees.");
+        HBox.setHgrow(info, Priority.ALWAYS);
+        HBox infoRow = new HBox(10, new DashboardIcon("fi fi-rr-wallet", 20), info);
+        infoRow.setAlignment(Pos.CENTER_LEFT);
+        Label amountLabel = new Label("Amount");
+        amountLabel.getStyleClass().add("dialog-field-label");
+
+        boolean[] toppedUp = {false};
+        new DrawNDialog("Add Funds")
+                .add(amountLabel, amount, DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, infoRow),
+                        Ui.muted("Minimum: ₱0.01 · Maximum: ₱100,000.00"), preview, error)
+                .button("Cancel", DrawNDialog.Kind.DANGER_OUTLINE, "cancel")
+                .button("Confirm Top-up", DrawNDialog.Kind.PRIMARY, d -> {
+                    error.setText("");
+                    try {
+                        BigDecimal value = Ui.amount(amount.getText(), "Top-up amount");
+                        if (value.signum() <= 0) throw new IllegalArgumentException("Top-up amount must be greater than ₱0.00.");
+                        shell.services().accounts().topUp(shell.session().account(), value);
+                        toppedUp[0] = true;
+                        d.close("topped");
+                    } catch (Exception ex) {
+                        error.setText(Ui.message(ex));
+                    }
+                })
+                .idLast("topup-confirm")
+                .showAndWait();
+
+        if (toppedUp[0]) {
+            Label balance = new Label("New balance: " + peso(shell.session().account().getWalletBalance()));
+            balance.getStyleClass().add("dialog-detail-value");
+            HBox balanceRow = new HBox(10, new DashboardIcon("fi fi-rr-wallet", 20), balance);
+            balanceRow.setAlignment(Pos.CENTER_LEFT);
+            new DrawNDialog("Top-up Successful", DrawNDialog.icon(DrawNDialog.Tone.SUCCESS))
+                    .add(DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, DrawNDialog.text("Your wallet has been topped up.")),
+                            DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, balanceRow))
+                    .button("Done", DrawNDialog.Kind.PRIMARY, "ok")
+                    .showAndWait();
+            refresh();
+        }
     }
 
     private boolean isCredit(AccountStore.Transaction transaction) {

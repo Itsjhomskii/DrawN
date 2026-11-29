@@ -768,3 +768,36 @@
     -fx-border-color: #557A61;
     -fx-border-width: 1.5;
 }
+
+.dialog-field-label { -fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: #101D19; }
+.dialog-row-label { -fx-text-fill: #202622; -fx-font-size: 14px; }
+.dialog-row-value { -fx-text-fill: #101D19; -fx-font-size: 14px; -fx-font-weight: 700; }
+.dialog-total-value { -fx-text-fill: #1B5E33; -fx-font-size: 18px; -fx-font-weight: 700; }
+.dialog-stepper-button {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #C9D0CA;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-min-width: 36;
+    -fx-min-height: 36;
+    -fx-font-size: 16px;
+    -fx-font-weight: 700;
+    -fx-padding: 0;
+}
+.dialog-stepper-button:hover { -fx-background-color: #F7F8F7; }
+.dialog-stepper-value { -fx-min-width: 44; -fx-alignment: center; -fx-font-size: 16px; -fx-font-weight: 700; -fx-text-fill: #101D19; }
+
+/* Wallet dialogs: Add Funds, Top-up Successful, Transaction Details */
+.dialog-field-label { -fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: #101D19; }
+.dialog-detail-row { -fx-padding: 9 0; -fx-border-color: transparent transparent #E1E7E2 transparent; -fx-border-width: 0 0 1 0; }
+.dialog-detail-label { -fx-text-fill: #202622; -fx-font-size: 14px; }
+.dialog-detail-value { -fx-text-fill: #101D19; -fx-font-size: 14px; -fx-font-weight: 700; }
+.dialog-amount-credit { -fx-text-fill: #1B5E33; -fx-font-size: 16px; -fx-font-weight: 700; }
+.dialog-amount-debit { -fx-text-fill: #B03E39; -fx-font-size: 16px; -fx-font-weight: 700; }
+.dialog-card .text-field {
+    -fx-font-size: 18px;
+    -fx-font-weight: 700;
+    -fx-padding: 12 14;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+}

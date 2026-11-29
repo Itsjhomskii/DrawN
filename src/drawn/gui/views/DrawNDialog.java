@@ -78,6 +78,11 @@ public class DrawNDialog {
         return button(label, kind, d -> d.close(key));
     }
 
+    public DrawNDialog idLast(String id) {
+        if (!buttonList.isEmpty()) buttonList.get(buttonList.size() - 1).setId(id);
+        return this;
+    }
+
     /** A button with custom behaviour; call close(key) from it when the dialog should end. */
     public DrawNDialog button(String label, Kind kind, Consumer<DrawNDialog> onClick) {
         Button b = new Button(label);

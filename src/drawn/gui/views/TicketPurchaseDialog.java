@@ -4,19 +4,13 @@ import drawn.gui.AppServices;
 import drawn.gui.AppSession;
 import drawn.model.event.Event;
 import drawn.model.ticket.TicketType;
-import javafx.event.ActionEvent;
-import javafx.geometry.Insets;
-import javafx.scene.control.Alert;
-import javafx.scene.control.ButtonBar;
-import javafx.scene.control.ButtonType;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
-import javafx.scene.control.Spinner;
-import javafx.scene.control.SpinnerValueFactory;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.VBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.util.StringConverter;
 
 import java.io.IOException;
@@ -24,7 +18,6 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** Customer ticket checkout that delegates all charging and inventory rules to EventPublishingService. */
 final class TicketPurchaseDialog {
     private final Event event;
     private final AppServices services;
@@ -36,83 +29,128 @@ final class TicketPurchaseDialog {
     }
 
     void show() {
+        List<TicketType> available;
         try {
-            List<TicketType> available = services.publishing().ticketTypes(event.id()).stream()
+            available = services.publishing().ticketTypes(event.id()).stream()
                     .filter(type -> type.remaining() > 0)
                     .filter(type -> type.salesStart() == null || !LocalDateTime.now().isBefore(type.salesStart()))
                     .filter(type -> type.salesDeadline() == null || LocalDateTime.now().isBefore(type.salesDeadline()))
                     .toList();
-            if (available.isEmpty()) {
-                new Alert(Alert.AlertType.INFORMATION, "There are no tickets available for this event.").showAndWait();
-                return;
-            }
-
-            ComboBox<TicketType> category = new ComboBox<>(); category.getItems().setAll(available); category.setMaxWidth(Double.MAX_VALUE);
-            category.setConverter(new StringConverter<>() {
-                @Override public String toString(TicketType type) {
-                    return type == null ? "" : type.name() + " • ₱" + money(type.price()) + " • " + type.remaining() + " left";
-                }
-                @Override public TicketType fromString(String value) { return null; }
-            });
-            category.getSelectionModel().selectFirst();
-            Spinner<Integer> quantity = new Spinner<>(); quantity.setEditable(true); quantity.setMaxWidth(110);
-            Label total = new Label(); total.getStyleClass().add("event-card-title");
-            Label error = AuthenticationFormSupport.errorLabel();
-            Runnable updateTotal = () -> {
-                TicketType selected = category.getValue();
-                if (selected == null) return;
-                int max = Math.max(1, selected.remaining());
-                int current = quantity.getValueFactory() == null ? 1 : quantity.getValue();
-                quantity.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, max, Math.min(current, max)));
-                total.setText("Total: ₱" + money(selected.price().multiply(BigDecimal.valueOf(quantity.getValue()))));
-            };
-            category.valueProperty().addListener((observable, oldValue, newValue) -> updateTotal.run());
-            quantity.valueProperty().addListener((observable, oldValue, newValue) -> {
-                TicketType selected = category.getValue();
-                if (selected != null && newValue != null) total.setText("Total: ₱" + money(selected.price().multiply(BigDecimal.valueOf(newValue))));
-            });
-            updateTotal.run();
-
-            GridPane fields = new GridPane(); fields.setHgap(12); fields.setVgap(12); fields.setPadding(new Insets(8));
-            fields.addRow(0, new Label("Ticket category"), category);
-            fields.addRow(1, new Label("Quantity"), quantity);
-            fields.add(total, 0, 2, 2, 1); fields.add(error, 0, 3, 2, 1);
-
-            ButtonType checkout = new ButtonType("Review purchase", ButtonBar.ButtonData.OK_DONE);
-            Dialog<ButtonType> dialog = new Dialog<>(); dialog.setTitle("Buy tickets • " + event.name());
-            dialog.getDialogPane().getButtonTypes().addAll(checkout, ButtonType.CANCEL);
-            dialog.getDialogPane().setContent(new VBox(10,
-                    new HBox(8, BackNavigation.button(dialog::close), Ui.muted("Event Details  ›  Buy Tickets")), fields));
-            dialog.getDialogPane().getStylesheets().add(getClass().getResource("/drawn/gui/styles/theme.css").toExternalForm());
-            dialog.getDialogPane().getStyleClass().add("customer-dialog");
-            dialog.getDialogPane().lookupButton(checkout).addEventFilter(ActionEvent.ACTION, action -> {
-                action.consume();
-                TicketType selected = category.getValue();
-                if (selected == null) { error.setText("Choose a ticket category."); return; }
-                int count;
-                try { quantity.commitValue(); count = quantity.getValue(); }
-                catch (RuntimeException ex) { error.setText("Enter a valid ticket quantity."); return; }
-                BigDecimal amount = selected.price().multiply(BigDecimal.valueOf(count));
-                Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                        selected.name() + " × " + count + "\nTotal: ₱" + money(amount)
-                                + "\nWallet balance: ₱" + money(session.account().getWalletBalance()));
-                confirm.setTitle("Confirm ticket payment"); confirm.setHeaderText("Review your purchase");
-                if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
-                var submit = dialog.getDialogPane().lookupButton(checkout); submit.setDisable(true);
-                try {
-                    services.publishing().buyTicket(session.customer(), session.account(), event.id(), selected.id(), count);
-                    dialog.setResult(checkout); dialog.close();
-                    new Alert(Alert.AlertType.INFORMATION, "Ticket purchase completed. Your wallet and ticket records have been updated.").showAndWait();
-                    refresh.run();
-                } catch (IOException | RuntimeException ex) {
-                    error.setText(LoginView.userMessage(ex));
-                    submit.setDisable(false);
-                }
-            });
-            dialog.showAndWait();
         } catch (IOException ex) {
-            new Alert(Alert.AlertType.ERROR, "Ticket categories could not be loaded: " + ex.getMessage()).showAndWait();
+            DrawNDialog.notice(DrawNDialog.Tone.ERROR, "Tickets Unavailable",
+                    "Ticket categories could not be loaded: " + ex.getMessage());
+            return;
         }
+        if (available.isEmpty()) {
+            DrawNDialog.notice(DrawNDialog.Tone.INFO, "No Tickets Available",
+                    "There are no tickets available for this event.");
+            return;
+        }
+
+        ComboBox<TicketType> category = new ComboBox<>();
+        category.getItems().setAll(available);
+        category.setMaxWidth(Double.MAX_VALUE);
+        category.setConverter(new StringConverter<>() {
+            @Override public String toString(TicketType type) {
+                return type == null ? "" : type.name() + " • ₱" + money(type.price()) + " • " + type.remaining() + " left";
+            }
+            @Override public TicketType fromString(String value) { return null; }
+        });
+        category.getSelectionModel().selectFirst();
+
+        int[] quantity = {1};
+        Label quantityLabel = new Label("1");
+        quantityLabel.getStyleClass().add("dialog-stepper-value");
+        Label total = new Label();
+        total.getStyleClass().add("dialog-total-value");
+        Label error = AuthenticationFormSupport.errorLabel();
+
+        Runnable refreshTotal = () -> {
+            TicketType selected = category.getValue();
+            if (selected == null) return;
+            int max = Math.max(1, selected.remaining());
+            quantity[0] = Math.min(Math.max(1, quantity[0]), max);
+            quantityLabel.setText(String.valueOf(quantity[0]));
+            total.setText("₱" + money(selected.price().multiply(BigDecimal.valueOf(quantity[0]))));
+            error.setText("");
+        };
+        Button minus = stepper("−");
+        minus.setOnAction(e -> { quantity[0]--; refreshTotal.run(); });
+        Button plus = stepper("+");
+        plus.setOnAction(e -> { quantity[0]++; refreshTotal.run(); });
+        category.valueProperty().addListener((observable, oldValue, newValue) -> refreshTotal.run());
+        refreshTotal.run();
+
+        Region grow = new Region();
+        HBox.setHgrow(grow, Priority.ALWAYS);
+        HBox quantityRow = new HBox(10, fieldLabel("Quantity"), grow, minus, quantityLabel, plus);
+        quantityRow.setAlignment(Pos.CENTER_LEFT);
+        Region grow2 = new Region();
+        HBox.setHgrow(grow2, Priority.ALWAYS);
+        Label totalLabel = new Label("Total");
+        totalLabel.getStyleClass().add("dialog-row-value");
+        HBox totalRow = new HBox(totalLabel, grow2, total);
+        totalRow.setAlignment(Pos.CENTER_LEFT);
+
+        new DrawNDialog("Buy Tickets")
+                .add(fieldLabel("Category"), category, quantityRow,
+                        DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, totalRow), error)
+                .button("Back", DrawNDialog.Kind.SECONDARY, "back")
+                .button("Checkout", DrawNDialog.Kind.PRIMARY,
+                        d -> checkout(d, category.getValue(), quantity[0], error))
+                .showAndWait();
+    }
+
+    private void checkout(DrawNDialog buyDialog, TicketType selected, int count, Label error) {
+        if (selected == null) { error.setText("Choose a ticket category."); return; }
+        BigDecimal amount = selected.price().multiply(BigDecimal.valueOf(count));
+
+        boolean confirmed = new DrawNDialog("Confirm Ticket Purchase")
+                .add(DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS,
+                                DrawNDialog.text("Review your ticket details before confirming.")),
+                        row(selected.name() + " × " + count, "₱" + money(amount), false),
+                        DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, row("Total", "₱" + money(amount), true)),
+                        row("Wallet balance", "₱" + money(session.account().getWalletBalance()), false))
+                .button("Back", DrawNDialog.Kind.SECONDARY, "back")
+                .button("Confirm Purchase", DrawNDialog.Kind.PRIMARY, "confirm")
+                .showAndWait().filter("confirm"::equals).isPresent();
+        if (!confirmed) return;
+
+        try {
+            services.publishing().buyTicket(session.customer(), session.account(), event.id(), selected.id(), count);
+        } catch (IOException | RuntimeException ex) {
+            DrawNDialog.notice(DrawNDialog.Tone.ERROR, "Payment Failed", LoginView.userMessage(ex));
+            return;
+        }
+        buyDialog.close("done");
+        DrawNDialog.notice(DrawNDialog.Tone.SUCCESS, "Ticket Purchase Completed",
+                "Your ticket has been purchased successfully.");
+        refresh.run();
+    }
+
+    private static HBox row(String left, String right, boolean total) {
+        Label l = new Label(left);
+        l.getStyleClass().add(total ? "dialog-row-value" : "dialog-row-label");
+        Label r = new Label(right);
+        r.getStyleClass().add(total ? "dialog-total-value" : "dialog-row-value");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox row = new HBox(l, spacer, r);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
+    private static Label fieldLabel(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("dialog-field-label");
+        return label;
+    }
+
+    private static Button stepper(String text) {
+        Button button = new Button(text);
+        button.getStyleClass().add("dialog-stepper-button");
+        button.setFocusTraversable(false);
+        return button;
     }
 
     private static String money(BigDecimal amount) { return amount.setScale(2).toPlainString(); }
