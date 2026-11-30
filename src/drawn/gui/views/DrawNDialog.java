@@ -26,6 +26,7 @@ public class DrawNDialog {
     public enum Tone { SUCCESS, ERROR, INFO }
     public enum Kind { PRIMARY, SECONDARY, DANGER, DANGER_OUTLINE }
 
+    private final VBox card;
     private final Stage stage = new Stage(StageStyle.TRANSPARENT);
     private final VBox body = new VBox(12);
     private final HBox buttons = new HBox(10);
@@ -53,7 +54,7 @@ public class DrawNDialog {
         buttons.getStyleClass().add("dialog-buttons");
         buttons.setAlignment(Pos.CENTER_RIGHT);
 
-        VBox card = new VBox(header, body, buttons);
+        card = new VBox(header, body, buttons);
         card.getStyleClass().add("dialog-card");
         StackPane root = new StackPane(card);
         root.getStyleClass().add("dialog-root");
@@ -80,6 +81,12 @@ public class DrawNDialog {
 
     public DrawNDialog idLast(String id) {
         if (!buttonList.isEmpty()) buttonList.get(buttonList.size() - 1).setId(id);
+        return this;
+    }
+
+    /** Wider card for forms with several columns. */
+    public DrawNDialog wide() {
+        card.getStyleClass().add("dialog-wide");
         return this;
     }
 

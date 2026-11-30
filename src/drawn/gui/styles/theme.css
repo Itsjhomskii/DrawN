@@ -801,3 +801,5 @@
     -fx-background-radius: 10;
     -fx-border-radius: 10;
 }
+
+.dialog-card.dialog-wide { -fx-min-width: 780; -fx-pref-width: 860; -fx-max-width: 900; }

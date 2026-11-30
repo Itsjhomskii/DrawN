@@ -23,6 +23,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.scene.control.ScrollPane;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -46,12 +47,6 @@ final class EditEventDialog {
 
     void show() {
         try {
-            Dialog<ButtonType> dialog = new Dialog<>();
-            dialog.setTitle("Edit published event");
-            dialog.setHeaderText("Update event details and ticket setup. Venue, date, and start time stay fixed.");
-            ButtonType save = new ButtonType("Save changes", ButtonBar.ButtonData.OK_DONE);
-            dialog.getDialogPane().getButtonTypes().addAll(save, ButtonType.CANCEL);
-
             TextField name = Ui.field("Event name"); name.setText(event.name());
             TextArea description = new TextArea(event.description()); description.setWrapText(true); description.setPrefRowCount(3);
             ComboBox<EventType> type = new ComboBox<>(FXCollections.observableArrayList(EventType.values())); type.setValue(event.type());
@@ -65,8 +60,7 @@ final class EditEventDialog {
             Ui.row(form, "Event name", name); Ui.row(form, "Description", description); Ui.row(form, "Event type", type);
             Ui.row(form, "Expected attendance", attendance); Ui.row(form, "Visibility", privateEvent); Ui.row(form, "Access keyword", keyword);
             Ui.row(form, "Fixed schedule", new Label(event.venue().name() + " • " + event.date() + " • " + event.startTime() + "–" + event.endTime()));
-            VBox content = new VBox(12,
-                    new HBox(8, BackNavigation.button(dialog::close), Ui.muted("My Events  ›  Edit Event")), form);
+            VBox content = new VBox(12, form);
             if (event.purpose() == EventPurpose.TICKETED_EVENT) {
                 List<TicketType> prior = services.publishing().ticketTypes(event.id());
                 for (TicketType ticket : prior) addRow(ticket);
@@ -74,17 +68,23 @@ final class EditEventDialog {
                 content.getChildren().addAll(Ui.section("Ticket setup"), Ui.muted("Use YYYY-MM-DD HH:mm for each sales window. Sold tickets remain protected."), ticketRows, add);
             }
             content.setPadding(new Insets(4));
-            dialog.getDialogPane().setContent(content);
-            dialog.getDialogPane().setPrefWidth(850);
+            ScrollPane scroll = new ScrollPane(content);
+            scroll.setFitToWidth(true);
+            scroll.setPrefViewportHeight(420);
+            scroll.getStyleClass().add("content-scroll");
+
             boolean[] saved = {false};
-            dialog.getDialogPane().lookupButton(save).addEventFilter(ActionEvent.ACTION, action -> {
-                action.consume();
-                if (save(name, description, type, attendance, privateEvent, keyword)) {
-                    saved[0] = true;
-                    dialog.close();
-                }
-            });
-            dialog.showAndWait();
+            new DrawNDialog("Edit Published Event")
+                    .wide()
+                    .add(Ui.muted("Update event details and ticket setup. Venue, date, and start time stay fixed."), scroll)
+                    .button("Cancel", DrawNDialog.Kind.SECONDARY, "cancel")
+                    .button("Save Changes", DrawNDialog.Kind.PRIMARY, d -> {
+                        if (save(name, description, type, attendance, privateEvent, keyword)) {
+                            saved[0] = true;
+                            d.close("saved");
+                        }
+                    })
+                    .showAndWait();
             if (saved[0]) refreshed.run();
         } catch (Exception ex) { Ui.error("Could not open event editor", Ui.message(ex)); }
     }

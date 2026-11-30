@@ -170,24 +170,13 @@ final class VenueReservationsPage {
         if (reservation.status() == BookingStatus.PENDING && reservation.paymentStatus() == PaymentStatus.PAID)
             content.add(Ui.muted("This paid request is awaiting administrator approval."));
 
-        Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle("Reservation details");
-        ButtonType close = new ButtonType("Close", ButtonBar.ButtonData.CANCEL_CLOSE);
-        dialog.getDialogPane().getButtonTypes().add(close);
-        VBox details = new VBox(14);
-        details.getStyleClass().add("reservation-detail-panel");
-        details.getChildren().setAll(content);
-        details.getChildren().add(0, new HBox(8, BackNavigation.button(dialog::close),
-                Ui.muted("Venue Reservations  ›  Reservation Details")));
+        DrawNDialog detailsDialog = new DrawNDialog("Reservation Details")
+            .add(content.toArray(new javafx.scene.Node[0]))
+            .button("Close", DrawNDialog.Kind.SECONDARY, "close");
         if (canCancel(reservation)) {
-            Button cancel = Ui.danger("Cancel Reservation", () -> { dialog.close(); cancel(reservation); });
-            details.getChildren().add(cancel);
+            detailsDialog.button("Cancel Reservation", DrawNDialog.Kind.DANGER_OUTLINE, "cancel");
         }
-        dialog.getDialogPane().setContent(details);
-        dialog.getDialogPane().setPrefWidth(560);
-        dialog.getDialogPane().getStyleClass().add("customer-dialog");
-        dialog.getDialogPane().getStylesheets().add(VenueReservationsPage.class.getResource("/drawn/gui/styles/theme.css").toExternalForm());
-        dialog.showAndWait();
+        if (detailsDialog.showAndWait().filter("cancel"::equals).isPresent()) cancel(reservation);
     }
 
     private Event linkedEvent(VenueReservation reservation) {
@@ -203,8 +192,12 @@ final class VenueReservationsPage {
                 ? "This will cancel the reservation. Eligible cancellation returns " + Ui.php(reservation.cost())
                         + " to your wallet through the existing refund service."
                 : "This will cancel the reservation. No wallet refund is due because the reservation has not been paid.";
-        if (!Ui.confirm("Cancel this reservation?", consequences)) return;
-        try {
+
+        if (!DrawNDialog.confirm("Cancel This Reservation?",
+            DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, DrawNDialog.text(consequences)),
+            "Keep Reservation", "Cancel Reservation", true)) return;
+
+            try {
             shell.services().payment().cancelReservation(shell.session().customer(), shell.session().account(), reservation.id());
             shell.showPage(MainShell.VENUES);
         } catch (Exception ex) { Ui.error("Reservation cancellation failed", Ui.message(ex)); }

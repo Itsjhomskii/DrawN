@@ -209,26 +209,20 @@ public final class Ui {
     /** Real JavaFX alerts styled with the app theme. */
     private static final class FxDialogs implements Dialogs {
         @Override public boolean confirm(String header, String body) {
-            Alert alert = alert(Alert.AlertType.CONFIRMATION, header, body);
-            alert.getButtonTypes().setAll(ButtonType.CANCEL, ButtonType.OK);
-            return alert.showAndWait().filter(ButtonType.OK::equals).isPresent();
+            boolean danger = header != null && header.toLowerCase(java.util.Locale.ROOT).contains("cancel");
+            return new DrawNDialog(header)
+                    .add(DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, DrawNDialog.text(body)))
+                    .button("Back", DrawNDialog.Kind.SECONDARY, "back")
+                    .button("Confirm", danger ? DrawNDialog.Kind.DANGER : DrawNDialog.Kind.PRIMARY, "confirm")
+                    .showAndWait().filter("confirm"::equals).isPresent();
         }
-        @Override public void info(String header, String body) { alert(Alert.AlertType.INFORMATION, header, body).showAndWait(); }
-        @Override public void error(String header, String body) { alert(Alert.AlertType.ERROR, header, body).showAndWait(); }
 
-        private Alert alert(Alert.AlertType type, String header, String body) {
-            Alert alert = new Alert(type);
-            alert.setTitle("DrawN");
-            alert.setHeaderText(header);
-            Label content = new Label(body);
-            content.setWrapText(true);
-            content.setMaxWidth(460);
-            content.setPadding(new Insets(4, 0, 4, 0));
-            alert.getDialogPane().setContent(content);
-            var stylesheet = Ui.class.getResource("/drawn/gui/styles/theme.css");
-            if (stylesheet != null) alert.getDialogPane().getStylesheets().add(stylesheet.toExternalForm());
-            alert.getDialogPane().getStyleClass().add("app-dialog");
-            return alert;
+        @Override public void info(String header, String body) {
+            DrawNDialog.notice(DrawNDialog.Tone.SUCCESS, header, body);
+        }
+
+        @Override public void error(String header, String body) {
+            DrawNDialog.notice(DrawNDialog.Tone.ERROR, header, body);
         }
     }
 }

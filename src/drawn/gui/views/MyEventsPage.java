@@ -288,30 +288,63 @@ final class MyEventsPage {
         return summary;
     }
 
-    private void requestExtension(Event event) {
-        TextInputDialog dialog = new TextInputDialog(event.endTime().toString());
-        dialog.setTitle("Request event time extension");
-        dialog.setHeaderText("Date, start time, and venue stay fixed.");
-        dialog.setContentText("New end time (HH:mm, 24-hour clock). A two-hour gap is required before the next booking at this venue.");
-        String input = dialog.showAndWait().orElse(null);
-        if (input == null) return;
-        try {
-            LocalTime requestedEnd = Ui.time(input, "New end time");
-            VenueExtensionRequest request = shell.services().venueExtensions()
-                    .request(shell.session().customer(), event.id(), requestedEnd);
-            Ui.info("Extension request submitted", "Estimated added fee: " + Ui.php(request.additionalCost())
-                    + ". Extension billing is not configured, so approval will update the schedule without charging your wallet.");
-            shell.showPage(MainShell.MY_EVENTS);
-        } catch (Exception ex) {
-            Ui.error("Could not request time extension", Ui.message(ex));
-        }
+        private void requestExtension(Event event) {
+        javafx.scene.control.TextField endTime = Ui.field("HH:mm, 24-hour clock");
+        endTime.setText(event.endTime().toString());
+        javafx.scene.control.Label error = Ui.errorLabel();
+        javafx.scene.control.Label endLabel = new javafx.scene.control.Label("New End Time");
+        endLabel.getStyleClass().add("dialog-field-label");
+        VenueExtensionRequest[] submitted = {null};
+
+        new DrawNDialog("Request Time Extension")
+                .add(DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS,
+                                DrawNDialog.text("Request a later end time for this event.")),
+                        endLabel, endTime,
+                        Ui.muted("Date, start time, and venue stay fixed. A two-hour gap is required before the next booking at this venue."),
+                        error)
+                .button("Cancel", DrawNDialog.Kind.SECONDARY, "cancel")
+                .button("Submit Request", DrawNDialog.Kind.PRIMARY, d -> {
+                    error.setText("");
+                    try {
+                        LocalTime requestedEnd = Ui.time(endTime.getText(), "New end time");
+                        submitted[0] = shell.services().venueExtensions()
+                                .request(shell.session().customer(), event.id(), requestedEnd);
+                        d.close("submitted");
+                    } catch (Exception ex) {
+                        error.setText(Ui.message(ex));
+                    }
+                })
+                .showAndWait();
+        if (submitted[0] == null) return;
+
+        javafx.scene.control.Label fee = new javafx.scene.control.Label(
+                "Estimated added fee: " + Ui.php(submitted[0].additionalCost()));
+        fee.getStyleClass().add("dialog-detail-value");
+        new DrawNDialog("Extension Request Submitted", DrawNDialog.icon(DrawNDialog.Tone.SUCCESS))
+                .add(DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS,
+                                DrawNDialog.text("Your event extension request has been submitted and is now pending review.")),
+                        DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, fee),
+                        Ui.muted("Extension billing is not configured, so approval will update the schedule without charging your wallet."))
+                .button("Done", DrawNDialog.Kind.PRIMARY, "ok")
+                .showAndWait();
+        shell.showPage(MainShell.MY_EVENTS);
     }
 
     private void cancel(Event event) {
-        if (!Ui.confirm("Cancel this event?", "Cancel “" + event.name() + "” and refund eligible ticket buyers?")) return;
+        javafx.scene.control.Label message = new javafx.scene.control.Label(
+                "This will cancel “" + event.name() + "” for all attendees.");
+        message.setWrapText(true);
+        message.getStyleClass().add("dialog-detail-value");
+        boolean confirmed = DrawNDialog.confirm("Cancel This Event?",
+                new javafx.scene.layout.VBox(10,
+                        DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, message),
+                        Ui.muted("Eligible ticket buyers will be refunded.")),
+                "Keep Event", "Cancel Event", true);
+        if (!confirmed) return;
         try {
             shell.services().cancellation().cancel(shell.session().customer(), event.id());
-            Ui.info("Event cancelled", "Eligible ticket and venue refunds were processed.");
+            DrawNDialog.notice(DrawNDialog.Tone.ERROR, "Event Cancelled",
+                    "Eligible ticket and venue refunds were processed.", "Done");
             shell.showPage(MainShell.MY_EVENTS);
         } catch (Exception ex) {
             Ui.error("Event cancellation failed", Ui.message(ex));
