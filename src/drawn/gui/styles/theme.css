@@ -803,3 +803,18 @@
 }
 
 .dialog-card.dialog-wide { -fx-min-width: 780; -fx-pref-width: 860; -fx-max-width: 900; }
+
+/* Profile / context menus */
+.context-menu {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 14;
+    -fx-border-color: #DDE3DD;
+    -fx-border-radius: 14;
+    -fx-padding: 8;
+    -fx-effect: dropshadow(gaussian, rgba(16, 29, 25, 0.18), 18, 0.12, 0, 6);
+}
+.context-menu .menu-item { -fx-background-radius: 10; -fx-padding: 10 18; }
+.context-menu .menu-item .label { -fx-font-size: 15px; -fx-font-weight: 600; -fx-text-fill: #101D19; }
+.context-menu .menu-item:focused { -fx-background-color: #E5EEE5; }
+.context-menu .menu-item.logout-item .label { -fx-text-fill: #B03E39; }
+.context-menu .menu-item.logout-item:focused { -fx-background-color: #FBE5E3; }

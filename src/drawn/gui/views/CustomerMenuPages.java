@@ -674,10 +674,10 @@ final class CustomerMenuPages {
                 LocalTime[] times = selectedTimes(pricing.getValue(), start, end);
                 BigDecimal amount=ReservationService.price(validatedVenue,times[0],times[1],pricing.getValue());
                 if(session.account().getWalletBalance().compareTo(amount)<0) throw new IllegalArgumentException("Insufficient wallet balance.");
-                if(confirm("Pay ₱" + money(amount) + " from your wallet?")) {
+                if(confirmPayment(validatedVenue.name(), amount)) {
                     var button=dialog.getDialogPane().lookupButton(submit);button.setDisable(true);
                     services.venueWorkflow().requestAndPay(session.customer(),session.account(),validatedVenue,date.getValue(),times[0],times[1],pricing.getValue());
-                    dialog.setResult(submit);dialog.close();info("Payment complete. Reservation status: PENDING • Payment status: PAID.");navigate.accept("Venue Reservations");
+                    dialog.setResult(submit);dialog.close();Ui.info("Payment Complete", "Reservation status: PENDING • Payment status: PAID.");navigate.accept("Venue Reservations");
                 }
             } catch(Exception ex){error.setText(message(ex));}
         });
@@ -715,13 +715,42 @@ final class CustomerMenuPages {
                 List<TicketCategory> categories=p==EventPurpose.TICKETED_EVENT?readTicketRows(ticketRows):List.of();
                 if(categories.stream().mapToInt(TicketCategory::quantity).sum()>v.capacity())throw new IllegalArgumentException("Ticket quantity exceeds venue capacity.");
                 EventDraft draft=new EventDraft(eventName,desc,type.getValue(),p,visibility.getValue(),r.date(),r.startTime(),r.endTime(),attendance.getValue(),v,categories);
-                if(!confirm("Create and publish “"+eventName+"” using this approved reservation?"))return;
+                if(!confirmPublish(eventName, r))return;
                 dialog.getDialogPane().lookupButton(submit).setDisable(true);
                 services.eventCreationService().create(session.customer(),draft,r.id(),access);
-                dialog.setResult(submit);dialog.close();info("Event created and published.");navigate.accept("My Events");
+                dialog.setResult(submit);dialog.close();Ui.info("Event Published", "Your event is now live and visible to attendees.");navigate.accept("My Events");
             }catch(Exception ex){error.setText(message(ex));}
         });
         dialog.showAndWait();
+    }
+
+
+        private boolean confirmPayment(String venueName, BigDecimal amount) {
+        Label name = new Label(venueName);
+        name.getStyleClass().add("dialog-detail-value");
+        VBox venueBox = new VBox(2, name, Ui.muted("Confirm and pay for your reservation."));
+        Label left = new Label("Wallet Charge");
+        left.getStyleClass().add("dialog-detail-label");
+        Label right = new Label("₱" + money(amount));
+        right.getStyleClass().add("dialog-detail-value");
+        HBox charge = new HBox(10, left, Ui.grow(), right);
+        return DrawNDialog.confirm("Confirm Reservation Payment",
+                new VBox(12, DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, venueBox), charge),
+                "Back", "Confirm Payment", false);
+    }
+
+        private boolean confirmPublish(String eventName, VenueReservation r) {
+        Label name = new Label(eventName);
+        name.getStyleClass().add("dialog-detail-value");
+        Label ready = new Label("Ready to publish");
+        ready.getStyleClass().addAll("reservation-status", "status-approved");
+        VBox summary = new VBox(8, name, ready,
+                Ui.muted("Venue: " + r.venueName()),
+                Ui.muted(CustomerText.reservationSchedule(r)));
+        return DrawNDialog.confirm("Review & Publish",
+                new VBox(12, Ui.muted("Confirm your event details before publishing."),
+                        DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, summary)),
+                "Back", "Publish Event", false);
     }
 
     private void addTicketRow(VBox rows) {
@@ -759,9 +788,9 @@ final class CustomerMenuPages {
     private static Button primary(String text,Runnable action){Button b=new Button(text);b.getStyleClass().add("primary-button");b.setOnAction(e->action.run());return b;}
     private static Button secondary(String text,Runnable action){Button b=new Button(text);b.getStyleClass().add("secondary-button");b.setOnAction(e->action.run());return b;}
     private static Button danger(String text,Runnable action){Button b=new Button(text);b.getStyleClass().add("danger-button");b.setOnAction(e->action.run());return b;}
-    private static boolean confirm(String text){Alert a=new Alert(Alert.AlertType.CONFIRMATION,text,ButtonType.OK,ButtonType.CANCEL);a.setHeaderText("Please confirm");styleDialog(a);return a.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK;}
-    private static void info(String text){Alert a=new Alert(Alert.AlertType.INFORMATION,text);a.setHeaderText(null);styleDialog(a);a.showAndWait();}
-    private static void error(String text){Alert a=new Alert(Alert.AlertType.ERROR,text);a.setHeaderText(null);styleDialog(a);a.showAndWait();}
+    private static boolean confirm(String text){return Ui.confirm("Please confirm", text);}
+    private static void info(String text){Ui.info("Done", text);}
+    private static void error(String text){Ui.error("Something went wrong", text);}
     private static void styleDialog(Dialog<?> dialog){dialog.getDialogPane().getStyleClass().add("customer-dialog");dialog.getDialogPane().getStylesheets().add(CustomerMenuPages.class.getResource("/drawn/gui/styles/theme.css").toExternalForm());}
     private static <T> StringConverter<T> converter(java.util.function.Function<T,String> text){return new StringConverter<>(){@Override public String toString(T item){return item==null?"":text.apply(item);}@Override public T fromString(String value){return null;}};}
     private static LocalTime[] selectedTimes(ReservationPricing pricing, TimeInput start, TimeInput end) {
