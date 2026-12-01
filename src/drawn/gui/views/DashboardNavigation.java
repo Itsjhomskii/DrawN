@@ -16,6 +16,7 @@ final class DashboardNavigation {
             new Item("My Events", "fi fi-rs-heart"),
             new Item("Venue Reservations", "fi fi-tr-book-bookmark"),
             new Item("My Tickets", "fi fi-tr-ticket"),
+            new Item("My RSVPs", "fi fi-rr-book-alt"),
             new Item("Wallet & Transactions", "fi fi-rr-wallet")
     );
 

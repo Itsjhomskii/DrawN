@@ -22,7 +22,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.Period;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -294,7 +293,6 @@ public final class EventService {
         Objects.requireNonNull(organizer, "Organizer cannot be null");
         Objects.requireNonNull(draft, "Event details cannot be null");
         LocalDate today = LocalDate.now(clock);
-        if (!isAgeEligible(organizer.getDateOfBirth(), today)) throw new IllegalArgumentException("Customers must be at least 16 to submit an event.");
         if (draft.name() == null || draft.name().isBlank()) throw new IllegalArgumentException("Event name cannot be blank.");
         if (draft.name().trim().matches("\\d+")) throw new IllegalArgumentException("Event name cannot contain only numbers; enter a descriptive name.");
         if (draft.description() == null || draft.description().isBlank()) throw new IllegalArgumentException("Event description cannot be blank.");
@@ -308,9 +306,6 @@ public final class EventService {
         Objects.requireNonNull(draft.endTime(), "Event end time is required.");
         if (!draft.endTime().isAfter(draft.startTime())) throw new IllegalArgumentException("End time must be later than start time.");
         if (draft.expectedAttendance() <= 0) throw new IllegalArgumentException("Expected attendance must be a positive number.");
-        // Basic (16–17) organizers are limited to small, non-commercial gatherings.
-        if (organizer.getAge() < 18 && (draft.purpose() == EventPurpose.TICKETED_EVENT || draft.expectedAttendance() > 50))
-            throw new IllegalArgumentException("Organizers aged 16–17 may create only small non-commercial gatherings.");
         Objects.requireNonNull(draft.venue(), "A venue must be selected.");
         if (!draft.venue().supports(draft.purpose())) throw new IllegalArgumentException("The selected venue does not support that event purpose.");
         if (draft.expectedAttendance() > draft.venue().capacity()) throw new IllegalArgumentException("Expected attendance exceeds the selected venue capacity.");
@@ -355,12 +350,18 @@ public final class EventService {
     }
 
     public List<Event> eventsFor(Customer customer) throws IOException {
+        archiveCompletedEvents();
         return repository.findByOrganizer(customer.getId());
     }
 
     /** All persisted customer events for read-only administration screens. */
     public List<Event> allEvents() throws IOException {
+        archiveCompletedEvents();
         return repository.findAll();
+    }
+
+    public int archiveCompletedEvents() throws IOException {
+        return repository.archiveCompletedEvents(LocalDateTime.now(clock));
     }
 
     /** Applies the schedule portion of an approved venue extension. Extension billing is not defined yet. */
@@ -400,8 +401,4 @@ public final class EventService {
         return repository.findPublicApproved();
     }
 
-    static boolean isAgeEligible(LocalDate dateOfBirth, LocalDate today) {
-        return dateOfBirth != null && !dateOfBirth.isAfter(today)
-                && Period.between(dateOfBirth, today).getYears() >= 16;
-    }
 }

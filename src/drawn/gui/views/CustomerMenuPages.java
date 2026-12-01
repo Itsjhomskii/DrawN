@@ -38,6 +38,7 @@ final class CustomerMenuPages {
     private final AppServices services;
     private final AppSession session;
     private final Consumer<String> navigate;
+    private final Consumer<Event> showMyEventDetails;
     private final Consumer<Venue> venueRequest;
     private final Runnable backNavigation;
     private Venue detailVenue;
@@ -50,8 +51,9 @@ final class CustomerMenuPages {
     private TextField joinKeywordField;
 
     CustomerMenuPages(AppServices services, AppSession session, Consumer<String> navigate,
-                      Consumer<Venue> venueRequest, Runnable backNavigation) {
+                      Consumer<Event> showMyEventDetails, Consumer<Venue> venueRequest, Runnable backNavigation) {
         this.services = services; this.session = session; this.navigate = navigate;
+        this.showMyEventDetails = showMyEventDetails;
         this.venueRequest = venueRequest; this.backNavigation = backNavigation;
     }
 
@@ -172,7 +174,7 @@ final class CustomerMenuPages {
                 };
                 return matchesQuery && matchesCategory;
             }).toList();
-            publicCards.getChildren().setAll(matches.stream().map(event -> eventCard(event, false)).toList());
+            publicCards.getChildren().setAll(matches.stream().map(event -> eventCard(event, false, null)).toList());
             resizeCards(publicCards);
             if (matches.isEmpty()) {
                 boolean filtered = !query.isBlank() || !category.equals("All Events");
@@ -235,7 +237,7 @@ final class CustomerMenuPages {
                 FlowPane cards = new FlowPane(16, 16);
                 cards.getStyleClass().add("event-grid");
                 cards.setMaxWidth(Double.MAX_VALUE);
-                cards.getChildren().setAll(matches.stream().map(event -> eventCard(event, false)).toList());
+                cards.getChildren().setAll(matches.stream().map(event -> eventCard(event, false, code)).toList());
                 cards.widthProperty().addListener((o, old, width) -> resizeCards(cards));
                 resizeCards(cards);
                 results.getChildren().add(cards);
@@ -550,10 +552,8 @@ final class CustomerMenuPages {
         banner.getStyleClass().add("profile-banner");
         Label posts = new Label(String.valueOf(services.eventService().eventsFor(customer).size()));
         Label tickets = new Label(String.valueOf(services.publishing().purchases(customer).size()));
-        Label organizerLevel = new Label(CustomerText.words(customer.getOrganizerLevel()));
-        VBox identity = new VBox(5, title(customer.getName()), body("DrawN customer  •  " + organizerLevel.getText()));
-        HBox stats = new HBox(26, profileStat("EVENTS", posts.getText()), profileStat("TICKETS", tickets.getText()),
-                profileStat("ORGANIZER", organizerLevel.getText()));
+        VBox identity = new VBox(5, title(customer.getName()), body("DrawN customer"));
+        HBox stats = new HBox(26, profileStat("EVENTS", posts.getText()), profileStat("TICKETS", tickets.getText()));
         stats.setAlignment(Pos.CENTER_LEFT);
         HBox hero = new HBox(18, initials, identity, Ui.grow(), stats);
         hero.setAlignment(Pos.CENTER_LEFT);
@@ -565,7 +565,6 @@ final class CustomerMenuPages {
         VBox details = new VBox(12, Ui.section("Personal information"), Ui.details("Account ID", customer.getId(),
                 "Email", nullText(customer.getEmail()),
                 "Phone", nullText(customer.getPhoneNumber()),
-                "Date of birth", nullText(customer.getDateOfBirth()),
                 "Contact preference", CustomerText.words(customer.getContactMethod())));
         details.getStyleClass().add("profile-card");
         VBox content = new VBox(14, title("My Profile"), body("Your DrawN identity, account details, and event activity."),
@@ -582,6 +581,10 @@ final class CustomerMenuPages {
     }
 
     private Node eventCard(Event event, boolean owned) {
+        return eventCard(event, owned, null);
+    }
+
+    private Node eventCard(Event event, boolean owned, String invitationKeyword) {
         VBox card = dataCard();
         card.getChildren().addAll(title(event.name()), body(CustomerText.words(event.type()) + " • " + event.date() + " • " + CustomerText.time(event.startTime()) + "–" + CustomerText.time(event.endTime())),
                 body("Venue: " + event.venue().name()), body(event.description()));
@@ -591,17 +594,57 @@ final class CustomerMenuPages {
                 for (TicketType type : types) card.getChildren().add(body(type.name() + " • ₱" + money(type.price()) + " • " + type.remaining() + " available"));
             } catch (IOException ex) { card.getChildren().add(body("Ticket details unavailable: " + message(ex))); }
         }
-        Button details = secondary("View Details", () -> new EventDetailsView(event, services, session, () -> navigate.accept("Explore Events")).show());
+        Button details = secondary("View Details", owned
+                ? () -> showMyEventDetails.accept(event)
+                : () -> new EventDetailsView(event, services, session, () -> navigate.accept("Explore Events")).show());
         HBox actions = new HBox(8, details);
         if (owned) {
             actions.getChildren().addAll(secondary("Edit Event", () -> new EditEventDialog(services, session, event,
                             () -> navigate.accept("Explore Events")).show()),
                     danger("Cancel Event", () -> cancelEvent(event)));
+        } else if (event.visibility() == EventVisibility.PRIVATE && invitationKeyword != null) {
+            if (event.purpose() == EventPurpose.TICKETED_EVENT) {
+                Button buy = primary("Buy Tickets", () -> new TicketPurchaseDialog(event, services, session,
+                        () -> loadPrivateEvents(invitationKeyword, privateResults)).show());
+                buy.setId("private-event-buy-" + event.id().replaceAll("[^A-Za-z0-9_-]", "-"));
+                actions.getChildren().add(buy);
+            } else {
+                actions.getChildren().add(rsvpButton(event, invitationKeyword));
+            }
+        } else if (event.visibility() == EventVisibility.PUBLIC && event.purpose() == EventPurpose.SOCIAL_GATHERING) {
+            actions.getChildren().add(rsvpButton(event, null));
         }
         actions.getStyleClass().add("event-card-actions");
         equalActionWidths(actions);
         card.getChildren().add(actions);
         return card;
+    }
+
+    private Button rsvpButton(Event event, String invitationKeyword) {
+        boolean reserved;
+        try { reserved = services.workflow().hasEventRSVP(session.customer(), event.id()); }
+        catch (IOException ex) { reserved = false; }
+        boolean alreadyReserved = reserved;
+        boolean privateEvent = invitationKeyword != null;
+        boolean open = event.date().atTime(event.endTime()).isAfter(java.time.LocalDateTime.now());
+        Button rsvp = primary(alreadyReserved ? "RSVP Confirmed" : open ? "RSVP" : "RSVP Closed", () -> { });
+        rsvp.setOnAction(action -> {
+            try {
+                boolean created = privateEvent
+                        ? services.workflow().reservePrivateEventSpot(session.customer(), event.id(), invitationKeyword)
+                        : services.workflow().rsvpPublicEvent(session.customer(), event.id());
+                Ui.info(created ? "RSVP confirmed" : "Already RSVP'd",
+                        created ? "Your free spot is reserved. No ticket purchase or payment is needed."
+                                : "You already reserved a spot for this event.");
+                rsvp.setText("RSVP Confirmed");
+                rsvp.setDisable(true);
+                if (privateEvent) loadPrivateEvents(invitationKeyword, privateResults);
+            } catch (Exception ex) { error("Could not RSVP: " + message(ex)); }
+        });
+        rsvp.setId((privateEvent ? "private-event-reserve-" : "event-rsvp-")
+                + event.id().replaceAll("[^A-Za-z0-9_-]", "-"));
+        rsvp.setDisable(alreadyReserved || !open);
+        return rsvp;
     }
 
     private static void equalActionWidths(HBox actions) {

@@ -7,7 +7,6 @@ import drawn.storage.AccountStore;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.Period;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -30,12 +29,10 @@ public final class CustomerAccessService {
         return new AuthenticatedCustomer(account, customerFor(account));
     }
 
-    public AuthenticatedCustomer register(String firstName, String lastName, LocalDate dateOfBirth,
-                                          ContactMethod method, String contact, String password,
-                                          BigDecimal initialFunding) throws IOException {
+    public AuthenticatedCustomer register(String firstName, String lastName, ContactMethod method,
+                                          String contact, String password, BigDecimal initialFunding) throws IOException {
         requireName(firstName, "First name");
         requireName(lastName, "Last name");
-        validateDateOfBirth(dateOfBirth);
         if (method == null) throw new IllegalArgumentException("Choose an email address or phone number.");
         if (password == null || password.isBlank()) throw new IllegalArgumentException("Password cannot be blank.");
         if (initialFunding == null || initialFunding.compareTo(MINIMUM_INITIAL_FUNDING) < 0 || initialFunding.scale() > 2)
@@ -45,9 +42,16 @@ public final class CustomerAccessService {
         String email = method == ContactMethod.EMAIL ? normalized : "";
         String phone = method == ContactMethod.PHONE ? normalized : "";
         AccountStore.Account account = new AccountStore.Account(normalized, firstName.trim(), lastName.trim(),
-                dateOfBirth.toString(), email, phone, method, password, initialFunding);
+                "", email, phone, method, password, initialFunding);
         accounts.register(account, initialFunding);
         return new AuthenticatedCustomer(account, customerFor(account));
+    }
+
+    /** Compatibility overload for existing callers; birth dates are no longer collected or used. */
+    public AuthenticatedCustomer register(String firstName, String lastName, LocalDate ignoredDateOfBirth,
+                                          ContactMethod method, String contact, String password,
+                                          BigDecimal initialFunding) throws IOException {
+        return register(firstName, lastName, method, contact, password, initialFunding);
     }
 
     public AccountStore.Account refreshAccount(String accountId) throws IOException {
@@ -68,20 +72,14 @@ public final class CustomerAccessService {
 
     public static String normalizePhone(String value) {
         String phone = value == null ? "" : value.trim();
+        if (phone.matches("\\+63\\d{10}")) return phone;
         if (!phone.matches("\\d{10}")) throw new IllegalArgumentException("Enter exactly 10 phone digits.");
         return "+63" + phone;
     }
 
     private static Customer customerFor(AccountStore.Account account) {
         return new Customer(account.getId(), account.getFullName(), account.getContactMethod(),
-                account.getContactValue(), LocalDate.parse(account.getDateOfBirth()));
-    }
-
-    private static void validateDateOfBirth(LocalDate dateOfBirth) {
-        if (dateOfBirth == null || dateOfBirth.isAfter(LocalDate.now()))
-            throw new IllegalArgumentException("Date of birth cannot be in the future.");
-        if (Period.between(dateOfBirth, LocalDate.now()).getYears() < 16)
-            throw new IllegalArgumentException("Customers must be at least 16 years old.");
+                account.getContactValue(), null);
     }
 
     private static void requireName(String value, String label) {

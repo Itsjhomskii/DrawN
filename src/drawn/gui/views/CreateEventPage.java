@@ -51,8 +51,6 @@ final class CreateEventPage {
     Node view() {
         Customer customer = shell.session().customer();
         String subtitle = "Turn an approved, paid venue reservation into a published event.";
-        if (customer.getAge() < 16)
-            return Ui.page("Create & Publish Event", subtitle, backCrumb(), Ui.muted("Customers must be at least 16 to submit an event."));
         List<VenueReservation> eligible;
         try {
             eligible = shell.services().workflow().reservationsReadyForEvent(customer);

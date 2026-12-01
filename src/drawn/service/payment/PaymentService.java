@@ -146,12 +146,14 @@ public final class PaymentService {
             throw new IllegalArgumentException("This reservation cannot be cancelled in its current status.");
         if (current.paymentStatus() == PaymentStatus.PENDING_VERIFICATION)
             throw new IllegalArgumentException("Resolve the pending payment verification before cancelling this reservation.");
-        if (!current.date().isAfter(java.time.LocalDate.now()))
-            throw new IllegalArgumentException("Reservations for past or current dates cannot be cancelled.");
+        boolean pendingRequest = current.status() == BookingStatus.PENDING
+                || current.status() == BookingStatus.PENDING_PAYMENT || current.status() == BookingStatus.RESERVED;
+        if (!pendingRequest && !current.date().atTime(current.startTime()).isAfter(LocalDateTime.now()))
+            throw new IllegalArgumentException("Reservations cannot be cancelled after their start time.");
         if (events != null && !current.eventId().isBlank()) {
             Event event = events.findAll().stream().filter(e -> e.id().equals(current.eventId())).findFirst().orElse(null);
-            if (event != null && (event.approvalStatus() == EventApprovalStatus.CANCELLED
-                    || !event.date().isAfter(java.time.LocalDate.now())))
+            if (!pendingRequest && event != null && (event.approvalStatus() == EventApprovalStatus.CANCELLED
+                    || !event.date().atTime(event.startTime()).isAfter(LocalDateTime.now())))
                 throw new IllegalArgumentException("Reservations attached to cancelled or completed events cannot be cancelled.");
         }
         boolean refund = current.paymentStatus() == PaymentStatus.PAID || current.paymentStatus() == PaymentStatus.VERIFIED;

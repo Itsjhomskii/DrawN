@@ -49,6 +49,7 @@ public final class MainShell {
     static final String VENUES = "Venue Reservations";
     static final String REQUEST_VENUE = "Request Venue";
     static final String TICKETS = "My Tickets";
+    static final String RSVPS = "My RSVPs";
     static final String WALLET = "Wallet & Transactions";
     static final String PROFILE = "My Profile";
     static final String EVENT_DETAILS = "Event Details";
@@ -76,7 +77,8 @@ public final class MainShell {
     public Parent view() {
         root.getStyleClass().add("app-root");
         root.setLeft(sidebar);
-        customerPages = new CustomerMenuPages(services, session, this::showPage, this::requestVenue, this::goBack);
+        customerPages = new CustomerMenuPages(services, session, this::showPage, this::showMyEventDetails,
+                this::requestVenue, this::goBack);
         ticketWallet = new TicketWalletPage(this);
         radialFab = new RadialFab(
                 () -> { showPage(EXPLORE); javafx.application.Platform.runLater(customerPages::focusJoinField); },
@@ -260,6 +262,8 @@ public final class MainShell {
                 workflow = new WalletPage(this).view();
             } else if (name.equals(TICKETS)) {
                 workflow = ticketWallet.view();
+            } else if (name.equals(RSVPS)) {
+                workflow = new MyRSVPsPage(this).view();
             } else {
                 workflow = customerPages.page(name);
             }

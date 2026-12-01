@@ -255,11 +255,6 @@ final class CustomerEventsConsole extends CustomerConsoleModule {
     }
 
     private void createEvent(AccountStore.Account account, Customer customer) {
-        if (customer.getAge() < 16) {
-            System.out.println("Customers must be at least 16 to submit an event.");
-            return;
-        }
-
         try {
             List<VenueReservation> eligible = host.reservationService.forCustomer(customer).stream()
                     .filter(r -> (r.status() == BookingStatus.APPROVED || r.status() == BookingStatus.CONFIRMED)

@@ -13,6 +13,9 @@ import drawn.service.payment.PaymentService;
 import drawn.service.payment.CommissionPolicy;
 import drawn.service.payment.OrganizerEarningsService;
 import drawn.service.event.EventService;
+import drawn.service.event.VenueExtensionService;
+import drawn.service.admin.AdminAuditLog;
+import drawn.service.admin.AdminDashboardService;
 import drawn.service.customer.CustomerAccessService;
 import drawn.service.customer.CustomerEventCreationService;
 import drawn.service.customer.CustomerVenueWorkflowService;
@@ -23,13 +26,14 @@ import drawn.storage.PaymentRepository;
 import drawn.storage.TicketRepository;
 import drawn.storage.TransactionJournal;
 import drawn.storage.PrivateEventAccessRepository;
+import drawn.storage.VenueExtensionRepository;
 
 import java.math.BigDecimal;
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
+import java.time.Clock;
 import java.util.Base64;
 import java.util.List;
 import java.util.Scanner;
@@ -64,6 +68,11 @@ public final class DrawN {
             publishingService, privateEventAccess);
     final EventCancellationService cancellationService = new EventCancellationService(eventRepository,
             reservationRepository, ticketRepository, paymentRepository, accounts, transactionJournal);
+    private final VenueExtensionService venueExtensionService = new VenueExtensionService(eventService,
+            reservationService, new VenueExtensionRepository(Path.of("data")), Clock.systemDefaultZone());
+    private final AdminDashboardService adminDashboard = new AdminDashboardService(reservationService, eventRepository,
+            ticketRepository, paymentRepository, accounts, transactionJournal, CommissionPolicy.configured(),
+            new AdminAuditLog(Path.of("data"), Clock.systemDefaultZone()), eventService, venueExtensionService);
 
     private final CustomerConsole customerConsole = new CustomerConsole(this);
 
@@ -77,6 +86,7 @@ public final class DrawN {
     private void run() {
         try {
             VenueCatalog.replaceWith(new VenueRepository(Path.of("data")).load());
+            eventService.archiveCompletedEvents();
             paymentService.recoverPending();
             publishingService.recoverPending();
             cancellationService.recoverPending();
@@ -118,7 +128,6 @@ public final class DrawN {
             AccountStore.Account account = authenticated.account();
             System.out.println("Welcome, " + account.getFullName() + "!");
             Customer customer = authenticated.customer();
-            System.out.println("Organizer level: " + customer.getOrganizerLevel());
             customerMenu(account, customer);
         } catch (IllegalArgumentException ex) {
             System.out.println(ex.getMessage());
@@ -131,8 +140,6 @@ public final class DrawN {
         printSectionHeader("Customer Registration");
         String firstName = readRequiredText("First name: ");
         String lastName = readRequiredText("Last name: ");
-        LocalDate dateOfBirth = readDateOfBirth();
-
         System.out.println("\nChoose your preferred contact method:\n");
         System.out.println("[1] Email Address");
         System.out.println("[2] Phone Number\n");
@@ -150,7 +157,7 @@ public final class DrawN {
             BigDecimal initialAmount = readInitialFunding();
             String contactValue = method == ContactMethod.EMAIL ? email : phone;
             CustomerAccessService.AuthenticatedCustomer registered = customerAccess.register(firstName, lastName,
-                    dateOfBirth, method, contactValue, password, initialAmount);
+                    method, contactValue, password, initialAmount);
             AccountStore.Account account = registered.account();
             Customer customer = registered.customer();
             if (method == ContactMethod.EMAIL) {
@@ -167,26 +174,6 @@ public final class DrawN {
         }
     }
 
-    private LocalDate readDateOfBirth() {
-        while (true) {
-            System.out.print("Date of birth (YYYY-MM-DD): ");
-            String value = readLine().trim();
-            try {
-                LocalDate dob = LocalDate.parse(value);
-                LocalDate today = LocalDate.now();
-                if (dob.isAfter(today)) {
-                    System.out.println("Date of birth cannot be in the future.");
-                } else if (java.time.Period.between(dob, today).getYears() < 16) {
-                    System.out.println("Customers must be at least 16 years old.");
-                } else {
-                    return dob;
-                }
-            } catch (RuntimeException ex) {
-                System.out.println("Enter a valid date in YYYY-MM-DD format.");
-            }
-        }
-    }
-
     private String readEmail() {
         while (true) {
             String email = readRequiredText("Email address: ").trim();
@@ -200,7 +187,7 @@ public final class DrawN {
     private String readPhone() {
         while (true) {
             String phone = readRequiredText("Phone number (10 digits): ");
-            if (phone.matches("\\d{10}")) return "+63" + phone;
+            if (phone.matches("\\d{10}")) return phone;
             System.out.println("Enter exactly 10 numerical digits.");
         }
     }
@@ -381,13 +368,64 @@ public final class DrawN {
         while (inMenu) {
             printSectionHeader("Admin Dashboard");
             printMenuItem("1", "List persisted customer events");
+            printMenuItem("2", "Review venue requests");
             printMenuItem("0", "Log out");
-            int choice = readInt("Choose an option: ", 0, 1);
+            int choice = readInt("Choose an option: ", 0, 2);
 
             switch (choice) {
                 case 1 -> listEvents();
+                case 2 -> reviewVenueRequests();
                 case 0 -> inMenu = false;
                 default -> throw new IllegalStateException("Unexpected menu option");
+            }
+        }
+    }
+
+    private void reviewVenueRequests() {
+        while (true) {
+            try {
+                List<AdminDashboardService.PendingApproval> pending = adminDashboard.pendingApprovals();
+                System.out.println("\nVenue requests awaiting an admin decision");
+                if (pending.isEmpty()) {
+                    System.out.println("No venue requests are waiting for approval.");
+                    return;
+                }
+                for (int i = 0; i < pending.size(); i++) {
+                    AdminDashboardService.PendingApproval request = pending.get(i);
+                    System.out.printf("%d. %s | %s | %s %s-%s | PHP %s | Payment %s%n",
+                            i + 1, request.customerName(), request.venueName(), request.date(), request.startTime(),
+                            request.endTime(), request.cost().setScale(2).toPlainString(), request.paymentStatus());
+                }
+                int selectedIndex = readInt("Choose a request (0 to go back): ", 0, pending.size());
+                if (selectedIndex == 0) return;
+                AdminDashboardService.PendingApproval selected = pending.get(selectedIndex - 1);
+                System.out.println("\n1. Approve request\n2. Decline request\n0. Back");
+                int action = readInt("Choose an action: ", 0, 2);
+                if (action == 0) continue;
+                if (action == 1) {
+                    if (selected.paymentStatus() != drawn.model.payment.PaymentStatus.PAID
+                            && selected.paymentStatus() != drawn.model.payment.PaymentStatus.VERIFIED) {
+                        System.out.println("Only fully paid venue requests can be approved.");
+                        continue;
+                    }
+                    if (!readYesNo("Approve this venue request? (y/n): ")) {
+                        System.out.println("Approval cancelled.");
+                        continue;
+                    }
+                    adminDashboard.approve(ADMIN_USERNAME, selected.reservationId());
+                    System.out.println("Venue request approved. The organizer can now create the event.");
+                } else {
+                    String reason = readRequiredText("Decline reason: ");
+                    if (!readYesNo("Decline this venue request and process any eligible refund? (y/n): ")) {
+                        System.out.println("Decline cancelled.");
+                        continue;
+                    }
+                    var declined = adminDashboard.decline(ADMIN_USERNAME, selected.reservationId(), reason);
+                    System.out.println("Venue request declined. Payment status: " + declined.paymentStatus());
+                }
+            } catch (IOException | RuntimeException ex) {
+                System.out.println("Could not review venue requests: " + ex.getMessage());
+                return;
             }
         }
     }

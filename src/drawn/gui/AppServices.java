@@ -17,6 +17,7 @@ import drawn.storage.AccountStore;
 import drawn.storage.EventRepository;
 import drawn.storage.PaymentRepository;
 import drawn.storage.PrivateEventAccessRepository;
+import drawn.storage.EventRSVPRepository;
 import drawn.storage.ReservationRepository;
 import drawn.storage.TicketRepository;
 import drawn.storage.TransactionJournal;
@@ -55,6 +56,7 @@ public final class AppServices {
         TransactionJournal journal = new TransactionJournal(dataDirectory);
         VenueExtensionRepository extensionRepository = new VenueExtensionRepository(dataDirectory);
         privateAccess = new PrivateEventAccessRepository(dataDirectory);
+        EventRSVPRepository eventRSVPs = new EventRSVPRepository(dataDirectory);
         customerAccess = new CustomerAccessService(accounts);
         earnings = new OrganizerEarningsService(eventRepository, ticketRepository, paymentRepository, CommissionPolicy.configured());
         events = new EventService(eventRepository, reservationRepository, ticketRepository, paymentRepository, Clock.systemDefaultZone());
@@ -64,7 +66,7 @@ public final class AppServices {
         cancellation = new EventCancellationService(eventRepository, reservationRepository, ticketRepository, paymentRepository,
                 accounts, journal, Clock.systemDefaultZone(), extensionRepository);
         workflow = new CustomerWorkflowService(accounts, eventRepository, reservationRepository, ticketRepository,
-                privateAccess, reservations, payment, events, publishing);
+                privateAccess, eventRSVPs, reservations, payment, events, publishing);
         venueWorkflow = new drawn.service.customer.CustomerVenueWorkflowService(accounts, reservationRepository, reservations, payment);
         eventCreation = new drawn.service.customer.CustomerEventCreationService(events, publishing, privateAccess);
         venueExtensions = new VenueExtensionService(events, reservations, extensionRepository, Clock.systemDefaultZone());
@@ -79,6 +81,7 @@ public final class AppServices {
     }
 
     public void recoverPending() throws IOException {
+        events.archiveCompletedEvents();
         payment.recoverPending();
         publishing.recoverPending();
         cancellation.recoverPending();

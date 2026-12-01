@@ -92,13 +92,18 @@ final class TicketPurchaseDialog {
         HBox totalRow = new HBox(totalLabel, grow2, total);
         totalRow.setAlignment(Pos.CENTER_LEFT);
 
-        new DrawNDialog("Buy Tickets")
+        boolean purchased = new DrawNDialog("Buy Tickets")
                 .add(fieldLabel("Category"), category, quantityRow,
                         DrawNDialog.tinted(DrawNDialog.Tone.SUCCESS, totalRow), error)
                 .button("Back", DrawNDialog.Kind.SECONDARY, "back")
                 .button("Checkout", DrawNDialog.Kind.PRIMARY,
                         d -> checkout(d, category.getValue(), quantity[0], error))
-                .showAndWait();
+                .showAndWait().filter("done"::equals).isPresent();
+        if (purchased) {
+            DrawNDialog.notice(DrawNDialog.Tone.SUCCESS, "Ticket Purchase Completed",
+                    "Your ticket has been purchased successfully.");
+            refresh.run();
+        }
     }
 
     private void checkout(DrawNDialog buyDialog, TicketType selected, int count, Label error) {
@@ -119,13 +124,10 @@ final class TicketPurchaseDialog {
         try {
             services.publishing().buyTicket(session.customer(), session.account(), event.id(), selected.id(), count);
         } catch (IOException | RuntimeException ex) {
-            DrawNDialog.notice(DrawNDialog.Tone.ERROR, "Payment Failed", LoginView.userMessage(ex));
+            error.setText(LoginView.userMessage(ex));
             return;
         }
         buyDialog.close("done");
-        DrawNDialog.notice(DrawNDialog.Tone.SUCCESS, "Ticket Purchase Completed",
-                "Your ticket has been purchased successfully.");
-        refresh.run();
     }
 
     private static HBox row(String left, String right, boolean total) {

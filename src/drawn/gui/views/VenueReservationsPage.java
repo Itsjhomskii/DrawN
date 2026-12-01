@@ -24,6 +24,7 @@ import javafx.scene.layout.VBox;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -71,7 +72,11 @@ final class VenueReservationsPage {
     }
 
     private void refresh() {
-        List<VenueReservation> visible = reservations.stream().filter(this::matches).toList();
+        List<VenueReservation> visible = reservations.stream().filter(this::matches)
+                .sorted(Comparator.comparingInt(this::statusPriority)
+                        .thenComparing(VenueReservation::date)
+                        .thenComparing(VenueReservation::startTime))
+                .toList();
         if (visible.isEmpty()) {
             cards.getChildren().setAll(reservations.isEmpty() ? emptyReservations() : filteredEmpty());
             return;
@@ -85,9 +90,10 @@ final class VenueReservationsPage {
         if (width <= 0) return;
         int columns = width >= 560 ? 2 : 1;
         double cardWidth = Math.max(220, (width - (columns - 1) * cards.getHgap() - 8) / columns);
-        cards.getChildren().stream().filter(node -> node instanceof VBox box
-                        && box.getStyleClass().contains("reservation-card"))
-                .map(VBox.class::cast).forEach(card -> card.setPrefWidth(cardWidth));
+        cards.getChildren().stream().filter(VBox.class::isInstance).map(VBox.class::cast).forEach(box -> {
+            if (box.getStyleClass().contains("empty-state")) box.setPrefWidth(width);
+            else if (box.getStyleClass().contains("reservation-card")) box.setPrefWidth(cardWidth);
+        });
     }
 
     private boolean matches(VenueReservation reservation) {
@@ -98,6 +104,15 @@ final class VenueReservationsPage {
             case "Declined" -> reservation.status() == BookingStatus.DECLINED;
             case "Cancelled" -> reservation.status() == BookingStatus.CANCELLED || reservation.status() == BookingStatus.EXPIRED;
             default -> true;
+        };
+    }
+
+    private int statusPriority(VenueReservation reservation) {
+        return switch (reservation.status()) {
+            case APPROVED, CONFIRMED -> 0;
+            case PENDING, PENDING_PAYMENT, RESERVED -> 1;
+            case DECLINED -> 2;
+            case CANCELLED, EXPIRED -> 3;
         };
     }
 
@@ -120,6 +135,11 @@ final class VenueReservationsPage {
                 + (linked == null ? reservation.eventId() : linked.name()));
         HBox actions = new HBox(8, Ui.secondary("View Details", () -> showDetails(reservation, linked)));
         actions.getStyleClass().add("event-card-actions");
+        if (canOrganize(reservation)) {
+            Button organize = Ui.primary("Organize", () -> shell.showPage(MainShell.MY_EVENTS));
+            organize.setId("organize-reservation-" + reservation.id());
+            actions.getChildren().add(organize);
+        }
         if (canCancel(reservation)) {
             Button cancel = Ui.danger("Cancel Reservation", () -> cancel(reservation));
             cancel.setId("cancel-reservation");
@@ -139,7 +159,7 @@ final class VenueReservationsPage {
         VBox empty = new VBox(10, Ui.section("No venue reservations yet."),
                 Ui.muted("Explore available venues and book a space for your next event."),
                 Ui.primary("Explore Venues", () -> shell.showPage("Explore Venues")));
-        empty.setAlignment(Pos.CENTER_LEFT);
+        empty.setAlignment(Pos.CENTER);
         empty.getStyleClass().addAll("empty-state", "empty-state-bubble");
         return empty;
     }
@@ -205,11 +225,21 @@ final class VenueReservationsPage {
 
     private boolean canCancel(VenueReservation reservation) {
         if (reservation.status() == BookingStatus.CANCELLED || reservation.status() == BookingStatus.DECLINED
-                || reservation.status() == BookingStatus.EXPIRED || reservation.paymentStatus() == PaymentStatus.PENDING_VERIFICATION
-                || !reservation.date().isAfter(java.time.LocalDate.now())) return false;
+                || reservation.status() == BookingStatus.EXPIRED
+                || reservation.paymentStatus() == PaymentStatus.PENDING_VERIFICATION) return false;
+        boolean pendingRequest = reservation.status() == BookingStatus.PENDING
+                || reservation.status() == BookingStatus.PENDING_PAYMENT || reservation.status() == BookingStatus.RESERVED;
+        if (pendingRequest) return true;
+        if (!reservation.date().atTime(reservation.startTime()).isAfter(java.time.LocalDateTime.now())) return false;
         Event event = linkedEvent(reservation);
         return event == null || (event.approvalStatus() != EventApprovalStatus.CANCELLED
-                && event.date().isAfter(java.time.LocalDate.now()));
+                && event.date().atTime(event.startTime()).isAfter(java.time.LocalDateTime.now()));
+    }
+
+    private static boolean canOrganize(VenueReservation reservation) {
+        return (reservation.status() == BookingStatus.APPROVED || reservation.status() == BookingStatus.CONFIRMED)
+                && reservation.paymentStatus() == PaymentStatus.PAID
+                && reservation.eventId().isBlank();
     }
 
     private static Label badge(String text, String style) {

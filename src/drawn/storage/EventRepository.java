@@ -30,11 +30,13 @@ public final class EventRepository {
     private static final String CATEGORY_HEADER = "eventId,name,price,quantity";
 
     private final Path eventsFile;
+    private final Path completedEventsFile;
     private final Path categoriesFile;
     private final Path reservationLinksFile;
 
     public EventRepository(Path dataDirectory) {
         eventsFile = dataDirectory.resolve("event-submissions.csv");
+        completedEventsFile = dataDirectory.resolve("completed-events.csv");
         categoriesFile = dataDirectory.resolve("event-ticket-categories.csv");
         reservationLinksFile = dataDirectory.resolve("event-reservation-links.csv");
     }
@@ -55,19 +57,23 @@ public final class EventRepository {
 
     public synchronized void save(Event event) throws IOException {
         List<String> previousEvents = readRecords(eventsFile, EVENT_HEADER);
+        List<String> previousCompletedEvents = readRecords(completedEventsFile, EVENT_HEADER);
         List<String> previousCategories = readRecords(categoriesFile, CATEGORY_HEADER);
         List<String> eventLines = new ArrayList<>(previousEvents);
+        List<String> completedEventLines = new ArrayList<>(previousCompletedEvents);
         List<String> categoryLines = new ArrayList<>(previousCategories);
         if (eventLines.isEmpty()) eventLines.add(EVENT_HEADER);
+        if (completedEventLines.isEmpty()) completedEventLines.add(EVENT_HEADER);
         if (categoryLines.isEmpty()) categoryLines.add(CATEGORY_HEADER);
         String encodedEvent = csv(event.id(), event.organizerId(), event.name(), event.description(), event.type().name(),
                 event.purpose().name(), event.visibility().name(), event.date().toString(), event.startTime().toString(),
                 event.endTime().toString(), Integer.toString(event.expectedAttendance()), event.venue().name(),
                 event.venue().type().name(), event.approvalStatus().name(), event.submittedAt().toString());
-        int existingIndex = -1;
-        for (int i = 1; i < eventLines.size(); i++) if (!eventLines.get(i).isBlank()
-                && parseCsv(eventLines.get(i)).get(0).equals(event.id())) { existingIndex = i; break; }
-        if (existingIndex >= 0) eventLines.set(existingIndex, encodedEvent); else eventLines.add(encodedEvent);
+        int completedIndex = findEventRow(completedEventLines, event.id());
+        int existingIndex = findEventRow(eventLines, event.id());
+        if (completedIndex >= 1) completedEventLines.set(completedIndex, encodedEvent);
+        else if (existingIndex >= 1) eventLines.set(existingIndex, encodedEvent);
+        else eventLines.add(encodedEvent);
         categoryLines.removeIf(line -> {
             if (line.equals(CATEGORY_HEADER) || line.isBlank()) return false;
             try { return parseCsv(line).get(0).equals(event.id()); }
@@ -79,9 +85,11 @@ public final class EventRepository {
         }
         try {
             writeRecords(eventsFile, eventLines);
+            if (completedIndex >= 1) writeRecords(completedEventsFile, completedEventLines);
             writeRecords(categoriesFile, categoryLines);
         } catch (IOException ex) {
             restore(eventsFile, previousEvents);
+            restore(completedEventsFile, previousCompletedEvents);
             restore(categoriesFile, previousCategories);
             throw ex;
         }
@@ -89,12 +97,19 @@ public final class EventRepository {
 
     public synchronized void delete(String eventId) throws IOException {
         List<String> oldEvents = readRecords(eventsFile, EVENT_HEADER);
+        List<String> oldCompletedEvents = readRecords(completedEventsFile, EVENT_HEADER);
         List<String> oldCategories = readRecords(categoriesFile, CATEGORY_HEADER);
         List<String> oldLinks = readRecords(reservationLinksFile, "eventId,reservationId");
         List<String> events = new ArrayList<>(oldEvents);
+        List<String> completedEvents = new ArrayList<>(oldCompletedEvents);
         List<String> categories = new ArrayList<>(oldCategories);
         List<String> links = new ArrayList<>(oldLinks);
         boolean found = events.removeIf(row -> {
+            if (row.equals(EVENT_HEADER) || row.isBlank()) return false;
+            try { return parseCsv(row).get(0).equals(eventId); }
+            catch (IOException ex) { throw new IllegalStateException(ex); }
+        });
+        found |= completedEvents.removeIf(row -> {
             if (row.equals(EVENT_HEADER) || row.isBlank()) return false;
             try { return parseCsv(row).get(0).equals(eventId); }
             catch (IOException ex) { throw new IllegalStateException(ex); }
@@ -111,10 +126,13 @@ public final class EventRepository {
             catch (IOException ex) { throw new IllegalStateException(ex); }
         });
         try {
-            writeRecords(eventsFile, events); writeRecords(categoriesFile, categories);
+            writeRecords(eventsFile, events);
+            if (!oldCompletedEvents.isEmpty()) writeRecords(completedEventsFile, completedEvents);
+            writeRecords(categoriesFile, categories);
             if (!oldLinks.isEmpty()) writeRecords(reservationLinksFile, links);
         } catch (IOException ex) {
             restore(eventsFile, oldEvents); restore(categoriesFile, oldCategories);
+            if (!oldCompletedEvents.isEmpty()) restore(completedEventsFile, oldCompletedEvents);
             if (!oldLinks.isEmpty()) restore(reservationLinksFile, oldLinks);
             throw ex;
         }
@@ -136,7 +154,9 @@ public final class EventRepository {
             }
         }
 
-        List<String> eventRows = readRecords(eventsFile, EVENT_HEADER);
+        List<String> eventRows = new ArrayList<>(readRecords(eventsFile, EVENT_HEADER));
+        List<String> completedRows = readRecords(completedEventsFile, EVENT_HEADER);
+        if (!completedRows.isEmpty()) eventRows.addAll(completedRows.subList(1, completedRows.size()));
         List<Event> events = new ArrayList<>();
         Map<String, List<String>> uniqueEvents = new java.util.LinkedHashMap<>();
         for (int i = 1; i < eventRows.size(); i++) {
@@ -169,7 +189,12 @@ public final class EventRepository {
     }
 
     public synchronized void updateStatus(String eventId, EventApprovalStatus status) throws IOException {
-        List<String> rows = readRecords(eventsFile, EVENT_HEADER);
+        List<String> rows = new ArrayList<>(readRecords(eventsFile, EVENT_HEADER));
+        Path targetFile = eventsFile;
+        if (findEventRow(rows, eventId) < 1) {
+            rows = new ArrayList<>(readRecords(completedEventsFile, EVENT_HEADER));
+            targetFile = completedEventsFile;
+        }
         boolean updated = false;
         for (int i = 1; i < rows.size(); i++) {
             if (rows.get(i).isBlank()) continue;
@@ -181,7 +206,50 @@ public final class EventRepository {
             }
         }
         if (!updated) throw new IllegalArgumentException("Event not found.");
-        writeRecords(eventsFile, rows);
+        writeRecords(targetFile, rows);
+    }
+
+    /** Moves published events whose scheduled end has passed to their separate historical file. */
+    public synchronized int archiveCompletedEvents(LocalDateTime now) throws IOException {
+        List<String> active = readRecords(eventsFile, EVENT_HEADER);
+        if (active.isEmpty()) return 0;
+        List<String> completed = new ArrayList<>(readRecords(completedEventsFile, EVENT_HEADER));
+        if (completed.isEmpty()) completed.add(EVENT_HEADER);
+        List<String> remaining = new ArrayList<>();
+        remaining.add(active.get(0));
+        int archivedCount = 0;
+        for (int i = 1; i < active.size(); i++) {
+            String row = active.get(i);
+            if (row.isBlank()) { remaining.add(row); continue; }
+            List<String> fields = parseCsv(row);
+            boolean endedAndPublished = fields.size() == 15
+                    && EventApprovalStatus.PUBLISHED.name().equals(fields.get(13))
+                    && !LocalDate.parse(fields.get(7)).atTime(LocalTime.parse(fields.get(9))).isAfter(now);
+            if (endedAndPublished) {
+                if (findEventRow(completed, fields.get(0)) < 1) completed.add(row);
+                archivedCount++;
+            } else remaining.add(row);
+        }
+        if (archivedCount == 0) return 0;
+        List<String> previousCompleted = readRecords(completedEventsFile, EVENT_HEADER);
+        try {
+            writeRecords(completedEventsFile, completed);
+            writeRecords(eventsFile, remaining);
+        } catch (IOException ex) {
+            restore(completedEventsFile, previousCompleted);
+            throw ex;
+        }
+        return archivedCount;
+    }
+
+    public synchronized boolean isArchivedCompleted(String eventId) throws IOException {
+        return findEventRow(readRecords(completedEventsFile, EVENT_HEADER), eventId) >= 1;
+    }
+
+    private static int findEventRow(List<String> rows, String eventId) throws IOException {
+        for (int i = 1; i < rows.size(); i++) if (!rows.get(i).isBlank()
+                && parseCsv(rows.get(i)).get(0).equals(eventId)) return i;
+        return -1;
     }
 
     public synchronized List<Event> findPublicApproved() throws IOException {

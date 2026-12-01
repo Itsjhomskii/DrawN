@@ -2,7 +2,6 @@ package drawn;
 
 import drawn.model.user.ContactMethod;
 import drawn.model.user.Customer;
-import drawn.model.user.OrganizerLevel;
 import drawn.storage.AccountStore;
 
 import java.math.BigDecimal;
@@ -16,18 +15,6 @@ public final class RegistrationWalletTest {
     private RegistrationWalletTest() { }
 
     public static void main(String[] args) throws Exception {
-        LocalDate today = LocalDate.now();
-        assert new Customer("c1", "First Person", ContactMethod.EMAIL, "first@example.test",
-                today.minusYears(16)).getOrganizerLevel() == OrganizerLevel.BASIC;
-        assert new Customer("c2", "Second Person", ContactMethod.EMAIL, "second@example.test",
-                today.minusYears(18)).getOrganizerLevel() == OrganizerLevel.INTERMEDIATE;
-        assert new Customer("c3", "Third Person", ContactMethod.PHONE, "+639123456789",
-                today.minusYears(21)).getOrganizerLevel() == OrganizerLevel.ADVANCED;
-        expectIllegalArgument(() -> new Customer("c4", "Young Person", ContactMethod.EMAIL,
-                "young@example.test", today.minusYears(15)));
-        expectIllegalArgument(() -> new Customer("c5", "Future Person", ContactMethod.EMAIL,
-                "future@example.test", today.plusDays(1)));
-
         Path directory = Files.createTempDirectory("drawn-account-test-");
         try {
             AccountStore store = new AccountStore(directory);

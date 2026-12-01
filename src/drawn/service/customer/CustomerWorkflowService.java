@@ -21,6 +21,7 @@ import drawn.service.payment.PaymentService;
 import drawn.storage.AccountStore;
 import drawn.storage.EventRepository;
 import drawn.storage.PrivateEventAccessRepository;
+import drawn.storage.EventRSVPRepository;
 import drawn.storage.ReservationRepository;
 import drawn.storage.TicketRepository;
 
@@ -45,6 +46,7 @@ public final class CustomerWorkflowService {
     private final ReservationRepository reservationRepository;
     private final TicketRepository ticketRepository;
     private final PrivateEventAccessRepository privateEventAccess;
+    private final EventRSVPRepository eventRSVPs;
     private final ReservationService reservationService;
     private final PaymentService paymentService;
     private final EventService eventService;
@@ -52,7 +54,9 @@ public final class CustomerWorkflowService {
 
     public CustomerWorkflowService(AccountStore accounts, EventRepository eventRepository,
                                    ReservationRepository reservationRepository, TicketRepository ticketRepository,
-                                   PrivateEventAccessRepository privateEventAccess, ReservationService reservationService,
+                                   PrivateEventAccessRepository privateEventAccess,
+                                   EventRSVPRepository eventRSVPs,
+                                   ReservationService reservationService,
                                    PaymentService paymentService, EventService eventService,
                                    EventPublishingService publishingService) {
         this.accounts = accounts;
@@ -60,6 +64,7 @@ public final class CustomerWorkflowService {
         this.reservationRepository = reservationRepository;
         this.ticketRepository = ticketRepository;
         this.privateEventAccess = privateEventAccess;
+        this.eventRSVPs = eventRSVPs;
         this.reservationService = reservationService;
         this.paymentService = paymentService;
         this.eventService = eventService;
@@ -155,12 +160,69 @@ public final class CustomerWorkflowService {
     }
 
     public List<Event> privateEvents(String keyword) throws IOException {
+        LocalDateTime now = LocalDateTime.now();
+        eventRepository.archiveCompletedEvents(now);
         return eventRepository.findAll().stream().filter(event -> event.approvalStatus()
                         == EventApprovalStatus.PUBLISHED && event.visibility() == EventVisibility.PRIVATE)
+                .filter(event -> event.date().atTime(event.endTime()).isAfter(now))
                 .filter(event -> {
                     try { return privateEventAccess.matches(event.id(), keyword); }
                     catch (IOException ex) { throw new IllegalStateException(ex); }
                 }).toList();
+    }
+
+    /** Reserves one no-ticket spot after confirming the customer's private-event invitation keyword. */
+    public boolean reservePrivateEventSpot(Customer customer, String eventId, String keyword) throws IOException {
+        Event event = eventRepository.findAll().stream().filter(candidate -> candidate.id().equals(eventId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Private event not found."));
+        if (event.approvalStatus() != EventApprovalStatus.PUBLISHED || event.visibility() != EventVisibility.PRIVATE)
+            throw new IllegalArgumentException("Only published private events can accept reservations.");
+        if (event.purpose() != EventPurpose.SOCIAL_GATHERING)
+            throw new IllegalArgumentException("Private ticketed events require a ticket purchase; RSVP is only available for social events.");
+        if (event.organizerId().equals(customer.getId()))
+            throw new IllegalArgumentException("You cannot reserve a spot at your own event.");
+        if (!privateEventAccess.matches(eventId, keyword))
+            throw new IllegalArgumentException("The invitation keyword is invalid for this event.");
+        if (!event.date().atTime(event.endTime()).isAfter(LocalDateTime.now()))
+            throw new IllegalArgumentException("Reservations are closed because this event has already ended.");
+        return eventRSVPs.reserve(eventId, customer.getId());
+    }
+
+    /** Reserves a free spot at a published public social event without creating a ticket purchase. */
+    public boolean rsvpPublicEvent(Customer customer, String eventId) throws IOException {
+        Event event = eventRepository.findAll().stream().filter(candidate -> candidate.id().equals(eventId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Event not found."));
+        if (event.approvalStatus() != EventApprovalStatus.PUBLISHED || event.visibility() != EventVisibility.PUBLIC
+                || event.purpose() != EventPurpose.SOCIAL_GATHERING)
+            throw new IllegalArgumentException("RSVP is available for published public non-ticketed events.");
+        if (event.organizerId().equals(customer.getId()))
+            throw new IllegalArgumentException("You cannot RSVP to your own event.");
+        if (!event.date().atTime(event.endTime()).isAfter(LocalDateTime.now()))
+            throw new IllegalArgumentException("RSVPs are closed because this event has already ended.");
+        return eventRSVPs.reserve(eventId, customer.getId());
+    }
+
+    public boolean hasEventRSVP(Customer customer, String eventId) throws IOException {
+        return eventRSVPs.hasReservation(eventId, customer.getId());
+    }
+
+    public int eventRSVPCount(String eventId) throws IOException {
+        return eventRSVPs.countForEvent(eventId);
+    }
+
+    public List<EventRSVPRepository.Reservation> eventRSVPsFor(Customer customer) throws IOException {
+        java.util.Set<String> eventIds = eventRepository.findAll().stream().map(Event::id)
+                .collect(java.util.stream.Collectors.toSet());
+        return eventRSVPs.forCustomer(customer.getId()).stream()
+                .filter(rsvp -> eventIds.contains(rsvp.eventId())).toList();
+    }
+
+    public boolean cancelEventRSVP(Customer customer, String eventId) throws IOException {
+        Event event = eventRepository.findAll().stream().filter(candidate -> candidate.id().equals(eventId))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Event not found."));
+        if (!event.date().atTime(event.endTime()).isAfter(LocalDateTime.now()))
+            throw new IllegalArgumentException("This RSVP cannot be cancelled because the event has already ended.");
+        return eventRSVPs.cancel(eventId, customer.getId());
     }
 
     /** The catalog venue behind a reservation, checked against the chosen event purpose. */
@@ -213,6 +275,8 @@ public final class CustomerWorkflowService {
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Event not found for this account."));
         if (existing.approvalStatus() != EventApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("Only a published event can be edited here.");
+        if (!existing.date().atTime(existing.endTime()).isAfter(LocalDateTime.now()))
+            throw new IllegalArgumentException("Completed events can no longer be edited.");
         if (draft.purpose() != existing.purpose())
             throw new IllegalArgumentException("Event purpose cannot be changed after publication.");
         if (draft.visibility() == EventVisibility.PRIVATE && (privateKeyword == null || privateKeyword.isBlank()))

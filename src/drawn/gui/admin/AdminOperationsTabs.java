@@ -140,9 +140,9 @@ final class AdminOperationsTabs {
     }
 
     private Node venueRequests() throws Exception {
-        List<AdminDashboardService.PendingApproval> paid = dashboard.pendingApprovals().stream()
-                .filter(r -> r.paymentStatus() == PaymentStatus.PAID || r.paymentStatus() == PaymentStatus.VERIFIED).toList();
-        TableView<AdminDashboardService.PendingApproval> table = table(paid, "No paid venue requests are waiting.", "admin-venue-requests");
+        List<AdminDashboardService.PendingApproval> requests = dashboard.pendingApprovals();
+        TableView<AdminDashboardService.PendingApproval> table = table(requests,
+                "No venue requests are waiting for approval.", "admin-venue-requests");
         column(table, "Customer", AdminDashboardService.PendingApproval::customerName);
         column(table, "Venue", AdminDashboardService.PendingApproval::venueName);
         column(table, "Date", r -> String.valueOf(r.date()));
@@ -159,14 +159,22 @@ final class AdminOperationsTabs {
             dashboard.approve(adminId, selected.reservationId());
             return "Approved " + selected.venueName() + " for " + selected.customerName() + ".";
         });
-        Button decline = secondary("Decline and refund", "admin-decline-venue", () -> {
+        approve.setDisable(true);
+        table.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) ->
+                approve.setDisable(selected == null || (selected.paymentStatus() != PaymentStatus.PAID
+                        && selected.paymentStatus() != PaymentStatus.VERIFIED)));
+        Button decline = secondary("Decline request", "admin-decline-venue", () -> {
             var selected = selected(table);
             var declined = dashboard.decline(adminId, selected.reservationId(), reason.getText());
             return "Declined " + selected.venueName() + " for " + selected.customerName() + ". Payment: " + declined.paymentStatus() + ".";
         });
-        HBox actions = new HBox(10, reason, approve, decline);
+        Button reload = secondary("Refresh requests", "admin-refresh-venue-requests", () -> {
+            refresh.run();
+            return "Venue requests refreshed.";
+        });
+        HBox actions = new HBox(10, reason, approve, decline, reload);
         HBox.setHgrow(reason, Priority.ALWAYS);
-        return page("Paid venue requests waiting for a decision. Declining refunds the customer's wallet.", table, actions);
+        return page("Pending venue requests are listed here. Approval is available after wallet payment; declining a paid request refunds the customer.", table, actions);
     }
 
     private Node eventApprovals() throws Exception {

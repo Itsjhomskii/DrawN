@@ -51,7 +51,6 @@ public final class OrganizerEarningsService {
             if (purchase == null || !purchase.purchaserId().equals(tx.customerId())) continue;
             Event event = eventById.get(purchase.eventId());
             if (event == null || event.purpose() != drawn.model.event.EventPurpose.TICKETED_EVENT
-                    || event.visibility() != drawn.model.event.EventVisibility.PUBLIC
                     || event.approvalStatus() != drawn.model.event.EventApprovalStatus.PUBLISHED) continue;
             if (tx.amount().compareTo(purchase.amount()) != 0 || !counted.add(tx.referenceId())) continue;
             gross = gross.add(tx.amount().setScale(2, RoundingMode.HALF_UP));

@@ -18,11 +18,10 @@ final class ProfilePage {
         logOut.setId("profile-logout");
         return Ui.page("My Profile", "Your DrawN customer account.", Ui.card(Ui.details(
                 "Name", account.getFullName(),
-                "Date of birth", account.getDateOfBirth(),
                 "Email", email,
                 "Phone", phone,
                 "Username", username,
-                "Organizer level", String.valueOf(shell.session().customer().getOrganizerLevel()))), Ui.actions(logOut));
+                "Contact preference", String.valueOf(shell.session().customer().getContactMethod()))), Ui.actions(logOut));
     }
 
     private static boolean blank(String value) { return value == null || value.isBlank(); }

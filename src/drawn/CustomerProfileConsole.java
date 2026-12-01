@@ -66,7 +66,6 @@ final class CustomerProfileConsole extends CustomerConsoleModule {
     void showProfile(AccountStore.Account account) {
         System.out.println("\nMy Profile");
         System.out.println("Name: " + account.getFullName());
-        System.out.println("Date of birth: " + account.getDateOfBirth());
         System.out.println("Email: " + (account.getEmail() == null || account.getEmail().isBlank()
                 ? "Not provided" : account.getEmail()));
         System.out.println("Phone: " + (account.getPhone() == null || account.getPhone().isBlank()

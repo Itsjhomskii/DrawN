@@ -15,8 +15,11 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.control.ScrollPane;
@@ -41,7 +44,8 @@ final class MyEventsPage {
         List<VenueReservation> ready;
         try {
             events = shell.services().eventService().eventsFor(shell.session().customer()).stream()
-                    .sorted(Comparator.comparing(Event::date).thenComparing(Event::startTime)).toList();
+                    .sorted(Comparator.comparingInt(MyEventsPage::statusPriority)
+                            .thenComparing(Event::date).thenComparing(Event::startTime)).toList();
             ready = readyReservations();
         } catch (Exception ex) {
             return Ui.page("My Events", "Manage your published events and upcoming gatherings.",
@@ -54,7 +58,7 @@ final class MyEventsPage {
         summaries.getChildren().setAll(
                 summaryCard("Total Events", String.valueOf(events.size()), "fi fi-rr-calendar"),
                 summaryCard("Published Events", String.valueOf(events.stream()
-                        .filter(event -> event.approvalStatus() == EventApprovalStatus.PUBLISHED).count()), "fi fi-tr-ticket"),
+                        .filter(event -> event.approvalStatus() == EventApprovalStatus.PUBLISHED && !isEnded(event)).count()), "fi fi-tr-ticket"),
                 summaryCard("Ready to Organize", String.valueOf(ready.size()), "fi fi-rr-marker"));
 
         FlowPane eventCards = new FlowPane(16, 16);
@@ -133,6 +137,15 @@ final class MyEventsPage {
         VBox management = Ui.card(Ui.section("Management"), status,
                 Ui.details("Expected attendance", String.valueOf(event.expectedAttendance()),
                         "Event status", CustomerText.eventStatus(event)));
+        if (event.visibility() == drawn.model.event.EventVisibility.PRIVATE
+                || event.purpose() == drawn.model.event.EventPurpose.SOCIAL_GATHERING) {
+            try {
+                management.getChildren().add(Ui.muted("RSVPs: "
+                        + shell.services().workflow().eventRSVPCount(event.id())));
+            } catch (Exception ex) {
+                management.getChildren().add(Ui.muted("RSVP count is unavailable."));
+            }
+        }
         List<Node> actions = new java.util.ArrayList<>();
         if (canEdit(event)) {
             Button edit = Ui.secondary("Edit Event", () -> new EditEventDialog(shell.services(), shell.session(), event,
@@ -160,12 +173,17 @@ final class MyEventsPage {
 
         VBox ticketInfo = ticketInfo(event);
         VBox right = new VBox(16, management, ticketInfo);
+        right.getStyleClass().add("venue-detail-right");
         List<VenueExtensionRequest> extensions = extensionsFor(event);
         extensions.forEach(request -> right.getChildren().add(extensionSummary(request)));
 
         left.setMinWidth(0); right.setMinWidth(0);
         left.setMaxWidth(Double.MAX_VALUE); right.setMaxWidth(Double.MAX_VALUE);
-        FlowPane layout = new FlowPane(24, 20, left, right);
+        GridPane layout = new GridPane();
+        layout.setHgap(24);
+        layout.setVgap(20);
+        layout.add(left, 0, 0);
+        layout.add(right, 1, 0);
         layout.getStyleClass().add("venue-detail-layout");
         layout.setMaxWidth(Double.MAX_VALUE);
         VBox content = new VBox(16, breadcrumb, layout);
@@ -220,10 +238,13 @@ final class MyEventsPage {
             HBox.setHgrow(button, Priority.ALWAYS);
             button.setMaxWidth(Double.MAX_VALUE);
         });
-        VBox card = new VBox(8, image, type, titleRow, venue, schedule, actions);
+        Region footerSpacer = new Region();
+        VBox.setVgrow(footerSpacer, Priority.ALWAYS);
+        VBox card = new VBox(8, image, type, titleRow, venue, schedule, footerSpacer, actions);
         card.getStyleClass().addAll("venue-card", "organizer-event-card");
         card.setMinWidth(220);
         card.setMaxWidth(Double.MAX_VALUE);
+        card.setMaxHeight(Double.MAX_VALUE);
         return card;
     }
 
@@ -353,11 +374,26 @@ final class MyEventsPage {
 
     private static boolean matchesFilter(Event event, String filter) {
         if (filter == null || filter.equals("All Events")) return true;
+        if (filter.equals("Cancelled"))
+            return event.approvalStatus() == EventApprovalStatus.CANCELLED || isEnded(event);
+        if (isEnded(event)) return false;
         return CustomerText.eventStatus(event).equalsIgnoreCase(filter);
     }
 
+    private static int statusPriority(Event event) {
+        if (isEnded(event)) return 5;
+        return switch (event.approvalStatus()) {
+            case PUBLISHED -> 0;
+            case APPROVED -> 1;
+            case PENDING, DRAFT -> 2;
+            case REJECTED -> 3;
+            case CANCELLATION_PENDING -> 4;
+            case CANCELLED -> 5;
+        };
+    }
+
     private static boolean canEdit(Event event) {
-        return event.approvalStatus() == EventApprovalStatus.PUBLISHED;
+        return event.approvalStatus() == EventApprovalStatus.PUBLISHED && !isEnded(event);
     }
 
     private static boolean canCancel(Event event) {
@@ -365,18 +401,23 @@ final class MyEventsPage {
         boolean supported = status == EventApprovalStatus.PENDING || status == EventApprovalStatus.REJECTED
                 || status == EventApprovalStatus.APPROVED || status == EventApprovalStatus.PUBLISHED
                 || status == EventApprovalStatus.CANCELLATION_PENDING;
-        return supported && event.date().isAfter(LocalDate.now());
+        return supported && event.date().isAfter(LocalDate.now()) && !isEnded(event);
     }
 
     private static boolean canRequestExtension(Event event) {
-        return event.approvalStatus() == EventApprovalStatus.PUBLISHED
+        return event.approvalStatus() == EventApprovalStatus.PUBLISHED && !isEnded(event)
                 && event.date().atTime(event.startTime()).isAfter(LocalDateTime.now());
     }
 
+    private static boolean isEnded(Event event) {
+        return !LocalDateTime.of(event.date(), event.endTime()).isAfter(LocalDateTime.now());
+    }
+
     private static Label statusBadge(Event event) {
-        Label badge = new Label(CustomerText.eventStatus(event));
+        Label badge = new Label(isEnded(event) ? "Completed" : CustomerText.eventStatus(event));
         badge.setId("event-status-" + safeId(event.id()));
-        badge.getStyleClass().addAll("reservation-status", statusStyle(event.approvalStatus()));
+        badge.getStyleClass().addAll("reservation-status",
+                isEnded(event) ? "status-cancelled" : statusStyle(event.approvalStatus()));
         return badge;
     }
 
@@ -433,10 +474,20 @@ final class MyEventsPage {
                 .forEach(card -> card.setPrefWidth(cardWidth));
     }
 
-    private static void resizeDetailColumns(FlowPane layout, VBox left, VBox right) {
+    private static void resizeDetailColumns(GridPane layout, VBox left, VBox right) {
         double width = layout.getWidth();
         if (width <= 0) return;
-        double columnWidth = width < 760 ? width : (width - layout.getHgap()) / 2;
+        boolean sideBySide = width >= 760;
+        double columnWidth = sideBySide ? (width - layout.getHgap()) / 2 : width;
+        GridPane.setColumnIndex(right, sideBySide ? 1 : 0);
+        GridPane.setRowIndex(right, sideBySide ? 0 : 1);
+        ColumnConstraints first = new ColumnConstraints();
+        first.setPercentWidth(sideBySide ? 50 : 100);
+        first.setHgrow(Priority.ALWAYS);
+        ColumnConstraints second = new ColumnConstraints();
+        second.setPercentWidth(sideBySide ? 50 : 0);
+        second.setHgrow(Priority.ALWAYS);
+        layout.getColumnConstraints().setAll(first, second);
         left.setPrefWidth(columnWidth);
         right.setPrefWidth(columnWidth);
     }

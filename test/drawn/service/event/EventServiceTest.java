@@ -129,9 +129,6 @@ public final class EventServiceTest {
                     EventPurpose.SOCIAL_GATHERING, EventVisibility.PUBLIC, null, LocalTime.NOON,
                     LocalTime.of(13, 0), 10, VenueCatalog.all().get(0), List.of())));
 
-            assert !EventService.isAgeEligible(TODAY.minusYears(15), TODAY);
-            assert EventService.isAgeEligible(TODAY.minusYears(16), TODAY);
-            assert !EventService.isAgeEligible(TODAY.plusDays(1), TODAY);
         } finally {
             try (var paths = Files.walk(directory)) {
                 paths.sorted(Comparator.reverseOrder()).forEach(path -> {

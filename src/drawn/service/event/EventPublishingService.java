@@ -45,10 +45,14 @@ public final class EventPublishingService {
     }
 
     public List<Event> publishedEvents()throws IOException{
+        LocalDateTime now = LocalDateTime.now();
+        events.archiveCompletedEvents(now);
         Set<String> published=new HashSet<>(tickets.publishedEventIds());
         return events.findAll().stream().filter(e->published.contains(e.id())
-                &&e.approvalStatus()==drawn.model.event.EventApprovalStatus.PUBLISHED
-                &&e.visibility()==drawn.model.event.EventVisibility.PUBLIC).toList();
+                || e.purpose() != drawn.model.event.EventPurpose.TICKETED_EVENT)
+                .filter(e -> e.approvalStatus()==drawn.model.event.EventApprovalStatus.PUBLISHED
+                        && e.visibility()==drawn.model.event.EventVisibility.PUBLIC
+                        && e.date().atTime(e.endTime()).isAfter(now)).toList();
     }
     public List<TicketType> ticketTypes(String eventId)throws IOException{return tickets.types(eventId);}
     public Event event(String eventId)throws IOException{return events.findAll().stream().filter(e->e.id().equals(eventId)).findFirst().orElseThrow(()->new IllegalArgumentException("Event not found."));}
@@ -110,15 +114,18 @@ public final class EventPublishingService {
     public void buyTicket(Customer purchaser,AccountStore.Account account,String eventId,String ticketTypeId,int quantity)throws IOException{
         if(quantity<=0)throw new IllegalArgumentException("Ticket quantity must be positive.");
         if(!account.getId().equals(purchaser.getId()))throw new IllegalArgumentException("Account does not match purchaser.");
+        LocalDateTime now=LocalDateTime.now();
+        events.archiveCompletedEvents(now);
         Event event=events.findAll().stream().filter(e->e.id().equals(eventId)).findFirst().orElseThrow(()->new IllegalArgumentException("Event not found."));
         if(!tickets.isPublished(eventId))throw new IllegalArgumentException("Event is not published.");
         if(event.approvalStatus()!=drawn.model.event.EventApprovalStatus.PUBLISHED
                 ||event.purpose()!=drawn.model.event.EventPurpose.TICKETED_EVENT)
             throw new IllegalArgumentException("Tickets are not available for this event.");
+        if(!event.date().atTime(event.endTime()).isAfter(now))
+            throw new IllegalArgumentException("Ticket sales are closed because this event has already ended.");
         if(event.organizerId().equals(purchaser.getId()))throw new IllegalArgumentException("Organizers cannot purchase tickets to their own event.");
         TicketType type=tickets.types(eventId).stream().filter(t->t.id().equals(ticketTypeId)).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("Ticket category not found."));
-        LocalDateTime now=LocalDateTime.now();
         if(type.salesStart()!=null&&now.isBefore(type.salesStart()))throw new IllegalArgumentException("Ticket sales have not opened.");
         if(type.salesDeadline()!=null&&!now.isBefore(type.salesDeadline()))throw new IllegalArgumentException("Ticket sales deadline has passed.");
         if(quantity>type.remaining())throw new IllegalArgumentException("Requested quantity exceeds ticket availability.");

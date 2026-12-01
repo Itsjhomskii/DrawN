@@ -7,7 +7,6 @@ import drawn.model.user.ContactMethod;
 import drawn.service.customer.CustomerAccessService;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
-import javafx.scene.control.DatePicker;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -45,8 +44,6 @@ public final class RegisterView {
         Label countryCode = new Label("+63  |"); countryCode.getStyleClass().add("country-prefix");
         countryCode.setVisible(false); countryCode.setManaged(false);
         contactInput.getChildren().add(1, countryCode);
-        DatePicker dob = new DatePicker(); dob.setPromptText("Date of birth"); dob.getStyleClass().add("text-input");
-        dob.setId("reg-dob");
         TextField funding = AuthenticationFormSupport.textField("Minimum ₱500");
         funding.setId("reg-funding");
         ToggleGroup contactMethod = new ToggleGroup();
@@ -75,7 +72,7 @@ public final class RegisterView {
             countryCode.setVisible(false); countryCode.setManaged(false);
         });
         Button create = new Button("Create Account"); create.setId("reg-create"); create.setMaxWidth(Double.MAX_VALUE); create.getStyleClass().addAll("primary-button", "auth-submit-button");
-        create.setOnAction(e -> submit(first,last,dob,email.isSelected() ? ContactMethod.EMAIL : ContactMethod.PHONE,contact,password,funding,error));
+        create.setOnAction(e -> submit(first,last,email.isSelected() ? ContactMethod.EMAIL : ContactMethod.PHONE,contact,password,funding,error));
         Hyperlink back = new Hyperlink("Already have an account? Log-in");
         back.setMaxWidth(Double.MAX_VALUE); back.setAlignment(Pos.CENTER);
         back.setOnAction(e -> app.showLogin());
@@ -94,7 +91,6 @@ public final class RegisterView {
         VBox card = new VBox(14, heading,
                 AuthenticationFormSupport.subtitle("Set up your customer account and initial wallet balance."),
                 firstLast,
-                AuthenticationFormSupport.labeledField("Date of birth", dob),
                 AuthenticationFormSupport.labeledField("Contact preference", contactMethodRow),
                 contactGroup,
                 AuthenticationFormSupport.labeledField("Password", password),
@@ -112,11 +108,11 @@ public final class RegisterView {
         HBox.setHgrow(photoCopy, Priority.ALWAYS);
         return AuthenticationFormSupport.overlayLayout(card, "/drawn/gui/images/register-books.jpg", true, photoCopy);
     }
-    private void submit(TextField first, TextField last, DatePicker dob, ContactMethod method, TextField contact,
+    private void submit(TextField first, TextField last, ContactMethod method, TextField contact,
                         PasswordInput password, TextField funding, Label error) {
         try {
             BigDecimal amount = new BigDecimal(funding.getText().trim());
-            CustomerAccessService.AuthenticatedCustomer created = services.customerAccess().register(first.getText(), last.getText(), dob.getValue(), method, contact.getText(), password.text(), amount);
+            CustomerAccessService.AuthenticatedCustomer created = services.customerAccess().register(first.getText(), last.getText(), method, contact.getText(), password.text(), amount);
             session.start(created.account(), created.customer()); app.showShell();
         } catch (Exception ex) { error.setText(AuthenticationFormSupport.userMessage(ex)); }
     }

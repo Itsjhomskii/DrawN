@@ -297,7 +297,6 @@ public final class GuiSmokeTest {
     private static void register(String first, String last, String email, String funding) {
         type("reg-first", first);
         type("reg-last", last);
-        ((DatePicker) node("reg-dob")).setValue(LocalDate.of(1995, 5, 20));
         type("reg-contact", email);
         type("reg-password", "secret123");
         type("reg-funding", funding);
