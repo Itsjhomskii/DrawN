@@ -1,9 +1,10 @@
 package drawn.gui;
 
 import drawn.gui.admin.AdminView;
-import drawn.gui.views.LoginView;
+import drawn.gui.admin.AdminProfileView;
+import drawn.gui.views.AuthViews;
 import drawn.gui.views.MainShell;
-import drawn.gui.views.RegisterView;
+
 import drawn.service.admin.AdminService;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
@@ -45,8 +46,8 @@ public final class DrawNApplication extends Application {
         }
     }
 
-    public void showLogin() { switchAuthForm(new LoginView(this, services, session).view(), false); }
-    public void showRegister() { switchAuthForm(new RegisterView(this, services, session).view(), true); }
+    public void showLogin() { switchAuthForm(AuthViews.login(this, services, session), false); }
+    public void showRegister() { switchAuthForm(AuthViews.register(this, services, session), true); }
     public void showShell() { setRootForView(new MainShell(this, services, session).view()); }
 
     private void switchAuthForm(Parent nextRoot, boolean toRegister) {
@@ -110,13 +111,28 @@ public final class DrawNApplication extends Application {
     /** Opens the admin dashboard when the credentials are the admin's; false means "not the admin". */
     public boolean signInAdmin(String email, String password) {
         if (!AdminService.isAdminLogin(email, password)) return false;
-        session.clear();
-        setRootForView(new AdminView(new AdminView.Host() {
-            @Override public void logout() { showLogin(); }
-        }, services.adminDashboard(), services.venues(), email.trim()).view());
+        session.startAdmin();
+        showAdminProfilePicker();
         String adminCss = getClass().getResource("/drawn/gui/admin/admin.css").toExternalForm();
         if (!scene.getStylesheets().contains(adminCss)) scene.getStylesheets().add(adminCss);
         return true;
+    }
+
+    private void showAdminProfilePicker() {
+        setRootForView(new AdminProfileView(profile -> {
+            session.verifyAdminProfile(profile);
+            showAdminDashboard();
+        }, () -> { session.clear(); showLogin(); }).view());
+    }
+
+    private void showAdminDashboard() {
+        if (!session.isAdminReady()) { showAdminProfilePicker(); return; }
+        setRootForView(new AdminView(new AdminView.Host() {
+            @Override public void logout() { session.clear(); showLogin(); }
+            @Override public void switchProfile() { session.clearAdminProfile(); showAdminProfilePicker(); }
+        }, services.adminDashboard(), services.venues(), session.adminProfile(), session.activeUser()).view());
+        String adminCss = getClass().getResource("/drawn/gui/admin/admin.css").toExternalForm();
+        if (!scene.getStylesheets().contains(adminCss)) scene.getStylesheets().add(adminCss);
     }
 
     public void setRootForView(Parent root) {

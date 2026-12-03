@@ -1,12 +1,10 @@
 package drawn.service.event;
 
-import drawn.model.event.BookingStatus;
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
-import drawn.model.event.ExtensionRequestStatus;
 import drawn.model.event.VenueExtensionRequest;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.user.Customer;
 import drawn.storage.VenueExtensionRepository;
 
@@ -40,30 +38,30 @@ public final class VenueExtensionService {
         Objects.requireNonNull(organizer, "Organizer cannot be null");
         Event event = events.eventsFor(organizer).stream().filter(candidate -> candidate.id().equals(eventId))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Event not found for this account."));
-        if (event.approvalStatus() != EventApprovalStatus.PUBLISHED)
+        if (event.approvalStatus() != Event.ApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("Only a published event can request a time extension.");
         if (!event.date().atTime(event.startTime()).isAfter(LocalDateTime.now(clock)))
             throw new IllegalArgumentException("The event has already started or passed.");
         if (newEndTime == null || !newEndTime.isAfter(event.endTime()))
             throw new IllegalArgumentException("The new end time must be later than the current end time.");
-        ReservationService.validatePricing(event.endTime(), newEndTime, drawn.model.event.ReservationPricing.HOURLY);
+        ReservationService.validatePricing(event.endTime(), newEndTime, drawn.model.event.VenueReservation.Pricing.HOURLY);
 
         VenueReservation booking = reservations.forCustomer(organizer).stream()
                 .filter(reservation -> reservation.eventId().equals(event.id()))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("The event's approved venue booking was not found."));
-        if (booking.status() != BookingStatus.APPROVED && booking.status() != BookingStatus.CONFIRMED
-                && booking.status() != BookingStatus.RESERVED)
+        if (booking.status() != VenueReservation.BookingStatus.APPROVED && booking.status() != VenueReservation.BookingStatus.CONFIRMED
+                && booking.status() != VenueReservation.BookingStatus.RESERVED)
             throw new IllegalArgumentException("The linked venue booking cannot be extended in its current status.");
-        if (booking.paymentStatus() != PaymentStatus.PAID && booking.paymentStatus() != PaymentStatus.VERIFIED)
+        if (booking.paymentStatus() != PaymentTransaction.Status.PAID && booking.paymentStatus() != PaymentTransaction.Status.VERIFIED)
             throw new IllegalArgumentException("The linked venue booking must be fully paid before requesting an extension.");
         if (requests.hasPendingForEvent(event.id()))
             throw new IllegalArgumentException("An extension request is already awaiting administrator review.");
 
         reservations.ensureScheduleAvailable(booking.venueName(), booking.date(), booking.startTime(), newEndTime, booking.id());
         BigDecimal addOn = ReservationService.price(event.venue(), event.endTime(), newEndTime,
-                drawn.model.event.ReservationPricing.HOURLY);
+                drawn.model.event.VenueReservation.Pricing.HOURLY);
         VenueExtensionRequest request = new VenueExtensionRequest(UUID.randomUUID().toString(), booking.id(), event.id(),
-                organizer.getId(), newEndTime, addOn, LocalDateTime.now(clock), ExtensionRequestStatus.PENDING, "");
+                organizer.getId(), newEndTime, addOn, LocalDateTime.now(clock), VenueExtensionRequest.Status.PENDING, "");
         requests.save(request);
         return request;
     }
@@ -79,7 +77,7 @@ public final class VenueExtensionService {
     }
 
     public List<VenueExtensionRequest> pendingRequests() throws IOException {
-        return requests.findAll().stream().filter(request -> request.status() == ExtensionRequestStatus.PENDING)
+        return requests.findAll().stream().filter(request -> request.status() == VenueExtensionRequest.Status.PENDING)
                 .sorted(Comparator.comparing(VenueExtensionRequest::requestedAt)).toList();
     }
 
@@ -120,7 +118,7 @@ public final class VenueExtensionService {
             }
         }
 
-        VenueExtensionRequest approved = withDecision(request, ExtensionRequestStatus.APPROVED, "Approved; no extension payment collected");
+        VenueExtensionRequest approved = withDecision(request, VenueExtensionRequest.Status.APPROVED, "Approved; no extension payment collected");
         requests.update(approved);
         return approved;
     }
@@ -129,7 +127,7 @@ public final class VenueExtensionService {
         VenueExtensionRequest request = findRequest(requestId);
         requirePending(request);
         if (reason == null || reason.isBlank()) throw new IllegalArgumentException("A decline reason is required.");
-        VenueExtensionRequest declined = withDecision(request, ExtensionRequestStatus.DECLINED, reason);
+        VenueExtensionRequest declined = withDecision(request, VenueExtensionRequest.Status.DECLINED, reason);
         requests.update(declined);
         return declined;
     }
@@ -139,12 +137,12 @@ public final class VenueExtensionService {
         if (!request.organizerId().equals(event.organizerId()) || !request.organizerId().equals(booking.organizerId())
                 || !request.eventId().equals(booking.eventId()) || !request.reservationId().equals(booking.id()))
             throw new IllegalArgumentException("The extension is no longer linked to its original event and reservation.");
-        if (event.approvalStatus() != EventApprovalStatus.PUBLISHED)
+        if (event.approvalStatus() != Event.ApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("Only a published event can be extended.");
-        if (booking.status() != BookingStatus.APPROVED && booking.status() != BookingStatus.CONFIRMED
-                && booking.status() != BookingStatus.RESERVED)
+        if (booking.status() != VenueReservation.BookingStatus.APPROVED && booking.status() != VenueReservation.BookingStatus.CONFIRMED
+                && booking.status() != VenueReservation.BookingStatus.RESERVED)
             throw new IllegalArgumentException("The venue reservation is no longer approved.");
-        if (booking.paymentStatus() != PaymentStatus.PAID && booking.paymentStatus() != PaymentStatus.VERIFIED)
+        if (booking.paymentStatus() != PaymentTransaction.Status.PAID && booking.paymentStatus() != PaymentTransaction.Status.VERIFIED)
             throw new IllegalArgumentException("The venue reservation is no longer fully paid.");
         if (!event.date().atTime(event.startTime()).isAfter(LocalDateTime.now(clock)))
             throw new IllegalArgumentException("The event has already started or passed.");
@@ -162,11 +160,11 @@ public final class VenueExtensionService {
     }
 
     private static void requirePending(VenueExtensionRequest request) {
-        if (request.status() != ExtensionRequestStatus.PENDING)
+        if (request.status() != VenueExtensionRequest.Status.PENDING)
             throw new IllegalArgumentException("Only pending extension requests can be decided.");
     }
 
-    private static VenueExtensionRequest withDecision(VenueExtensionRequest request, ExtensionRequestStatus status,
+    private static VenueExtensionRequest withDecision(VenueExtensionRequest request, VenueExtensionRequest.Status status,
                                                        String reason) {
         return new VenueExtensionRequest(request.id(), request.reservationId(), request.eventId(), request.organizerId(),
                 request.requestedEndTime(), request.additionalCost(), request.requestedAt(), status, reason);

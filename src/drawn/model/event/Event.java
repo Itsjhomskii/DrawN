@@ -7,10 +7,16 @@ import java.util.List;
 import java.util.Objects;
 
 /** A customer-owned event submission. */
-public record Event(String id, String organizerId, String name, String description, EventType type,
-                    EventPurpose purpose, EventVisibility visibility, LocalDate date, LocalTime startTime,
-                    LocalTime endTime, int expectedAttendance, Venue venue, EventApprovalStatus approvalStatus,
+public record Event(String id, String organizerId, String name, String description, Event.Type type,
+                    Event.Purpose purpose, Event.Visibility visibility, LocalDate date, LocalTime startTime,
+                    LocalTime endTime, int expectedAttendance, Venue venue, Event.ApprovalStatus approvalStatus,
                     LocalDateTime submittedAt, List<TicketCategory> ticketCategories) {
+    public enum ApprovalStatus { DRAFT, PENDING, APPROVED, REJECTED, PUBLISHED, CANCELLATION_PENDING, CANCELLED }
+    public enum Status { SCHEDULED, PUBLISHED, CANCELLED, COMPLETED }
+    public enum Purpose { SOCIAL_GATHERING, TICKETED_EVENT }
+    public enum Type { BIRTHDAY, WEDDING, DEBUT, REUNION, CORPORATE, CONCERT, SEMINAR, WORKSHOP, CONFERENCE, FESTIVAL, PARTY, OTHER }
+    public enum Visibility { PRIVATE, PUBLIC }
+
     public Event {
         id = requiredText(id, "Event ID");
         organizerId = requiredText(organizerId, "Organizer ID");

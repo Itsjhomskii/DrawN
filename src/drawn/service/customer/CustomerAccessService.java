@@ -1,6 +1,5 @@
 package drawn.service.customer;
 
-import drawn.model.user.ContactMethod;
 import drawn.model.user.Customer;
 import drawn.storage.AccountStore;
 
@@ -23,13 +22,15 @@ public final class CustomerAccessService {
         if (password == null || password.isEmpty()) throw new IllegalArgumentException("Please enter your password.");
         String normalized = normalizeLoginContact(contact);
         AccountStore.Account account = accounts.loadAccounts().stream()
-                .filter(candidate -> candidate.getContactValue().equalsIgnoreCase(normalized))
+                .filter(candidate -> candidate.getContactValue().equalsIgnoreCase(normalized)
+                        || (!candidate.getEmail().isBlank() && candidate.getEmail().equalsIgnoreCase(normalized))
+                        || (!candidate.getPhone().isBlank() && candidate.getPhone().equals(normalized)))
                 .filter(candidate -> candidate.getPassword().equals(password))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Invalid login credentials."));
         return new AuthenticatedCustomer(account, customerFor(account));
     }
 
-    public AuthenticatedCustomer register(String firstName, String lastName, ContactMethod method,
+    public AuthenticatedCustomer register(String firstName, String lastName, Customer.ContactMethod method,
                                           String contact, String password, BigDecimal initialFunding) throws IOException {
         requireName(firstName, "First name");
         requireName(lastName, "Last name");
@@ -38,9 +39,9 @@ public final class CustomerAccessService {
         if (initialFunding == null || initialFunding.compareTo(MINIMUM_INITIAL_FUNDING) < 0 || initialFunding.scale() > 2)
             throw new IllegalArgumentException("Minimum initial funding is PHP 500.00.");
 
-        String normalized = method == ContactMethod.EMAIL ? normalizeEmail(contact) : normalizePhone(contact);
-        String email = method == ContactMethod.EMAIL ? normalized : "";
-        String phone = method == ContactMethod.PHONE ? normalized : "";
+        String normalized = method == Customer.ContactMethod.EMAIL ? normalizeEmail(contact) : normalizePhone(contact);
+        String email = method == Customer.ContactMethod.EMAIL ? normalized : "";
+        String phone = method == Customer.ContactMethod.PHONE ? normalized : "";
         AccountStore.Account account = new AccountStore.Account(normalized, firstName.trim(), lastName.trim(),
                 "", email, phone, method, password, initialFunding);
         accounts.register(account, initialFunding);
@@ -49,13 +50,25 @@ public final class CustomerAccessService {
 
     /** Compatibility overload for existing callers; birth dates are no longer collected or used. */
     public AuthenticatedCustomer register(String firstName, String lastName, LocalDate ignoredDateOfBirth,
-                                          ContactMethod method, String contact, String password,
+                                          Customer.ContactMethod method, String contact, String password,
                                           BigDecimal initialFunding) throws IOException {
         return register(firstName, lastName, method, contact, password, initialFunding);
     }
 
     public AccountStore.Account refreshAccount(String accountId) throws IOException {
         return accounts.findAccount(accountId);
+    }
+
+    public AuthenticatedCustomer updateProfile(String accountId, String firstName, String lastName,
+                                               String email, String phone) throws IOException {
+        requireName(firstName, "First name");
+        requireName(lastName, "Last name");
+        String normalizedEmail = email == null || email.isBlank() ? "" : normalizeEmail(email);
+        String normalizedPhone = phone == null || phone.isBlank() ? "" : normalizePhone(phone);
+        if (normalizedEmail.isEmpty() && normalizedPhone.isEmpty())
+            throw new IllegalArgumentException("Add an email address or phone number to your account.");
+        AccountStore.Account updated = accounts.updateProfile(accountId, firstName.trim(), lastName.trim(), normalizedEmail, normalizedPhone);
+        return new AuthenticatedCustomer(updated, customerFor(updated));
     }
 
     public static String normalizeLoginContact(String value) {
@@ -78,8 +91,8 @@ public final class CustomerAccessService {
     }
 
     private static Customer customerFor(AccountStore.Account account) {
-        return new Customer(account.getId(), account.getFullName(), account.getContactMethod(),
-                account.getContactValue(), null);
+        return new Customer(account.getId(), account.getFirstName(), account.getLastName(),
+                account.getEmail().isBlank() ? null : account.getEmail(), account.getPhone(), account.getContactMethod());
     }
 
     private static void requireName(String value, String label) {

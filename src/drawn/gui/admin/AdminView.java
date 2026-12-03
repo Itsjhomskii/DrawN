@@ -1,9 +1,10 @@
 package drawn.gui.admin;
 
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
 import drawn.service.admin.AdminDashboardService;
 import drawn.service.admin.VenueService;
+import drawn.service.admin.AdminService;
+import drawn.model.user.User;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
@@ -30,21 +31,34 @@ import java.util.function.Function;
 public final class AdminView {
     public interface Host {
         void logout();
+        default void switchProfile() { }
     }
 
     private final Host app;
     private final AdminDashboardService dashboard;
     private final VenueService venues;
-    private final String adminId;
+    private final AdminService.Profile adminProfile;
+    private final User activeUser;
+    private final String legacyAdminId;
     private final BorderPane root = new BorderPane();
     private final Label status = new Label();
     private TabPane tabs;
 
-    public AdminView(Host app, AdminDashboardService dashboard, VenueService venues, String adminId) {
+    public AdminView(Host app, AdminDashboardService dashboard, VenueService venues, AdminService.Profile adminProfile, User activeUser) {
         this.app = app;
         this.dashboard = dashboard;
         this.venues = venues;
-        this.adminId = adminId;
+        this.adminProfile = adminProfile;
+        this.activeUser = activeUser;
+        this.legacyAdminId = null;
+        status.setId("admin-status"); status.setWrapText(true);
+        status.getStyleClass().add("admin-section"); status.setPadding(new Insets(10, 38, 0, 38));
+    }
+
+    /** Compatibility entry point for older isolated admin view checks. */
+    public AdminView(Host app, AdminDashboardService dashboard, VenueService venues, String adminId) {
+        this.app = app; this.dashboard = dashboard; this.venues = venues;
+        this.adminProfile = null; this.activeUser = null; this.legacyAdminId = adminId;
         status.setId("admin-status");
         status.setWrapText(true);
         status.getStyleClass().add("admin-section");
@@ -60,7 +74,11 @@ public final class AdminView {
         logout.getStyleClass().add("admin-secondary");
         logout.setId("admin-logout");
         logout.setOnAction(event -> app.logout());
-        HBox bar = new HBox(brand, grow(), logout);
+        Button switchProfile = new Button("Switch profile"); switchProfile.getStyleClass().add("admin-secondary");
+        switchProfile.setId("admin-switch-profile"); switchProfile.setOnAction(event -> app.switchProfile());
+        Label active = new Label(adminProfile == null ? "Unknown admin" : "Admin: " + adminProfile.name());
+        active.getStyleClass().add("admin-active-profile"); active.setId("admin-active-profile");
+        HBox bar = new HBox(18, brand, grow(), active, switchProfile, logout);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("admin-topbar");
         root.setTop(bar);
@@ -73,11 +91,12 @@ public final class AdminView {
         int selected = tabs == null ? 0 : tabs.getSelectionModel().getSelectedIndex();
         tabs = new TabPane();
         tabs.setId("admin-tabs");
+        tabs.getStyleClass().add("admin-tabs");
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         Tab events = new Tab("Events", content());
         events.setId("admin-tab-events");
         tabs.getTabs().add(events);
-        tabs.getTabs().addAll(new AdminOperationsTabs(dashboard, venues, adminId, status, this::refresh).tabs());
+        tabs.getTabs().addAll(new AdminOperationsTabs(dashboard, venues, adminProfile, legacyAdminId, status, this::refresh).tabs());
         tabs.getSelectionModel().select(Math.max(0, selected));
         VBox center = new VBox(status, tabs);
         VBox.setVgrow(tabs, Priority.ALWAYS);
@@ -97,20 +116,7 @@ public final class AdminView {
             column(table, "Status", event -> event.approvalStatus().name());
             column(table, "Schedule", event -> event.date() + " " + event.startTime() + "–" + event.endTime());
             column(table, "Venue", event -> event.venue().name());
-            Button approve = new Button("Approve selected event");
-            approve.setId("admin-approve-listed-event");
-            approve.setDisable(true);
-            approve.setOnAction(e -> decideEvent(table, true));
-            Button reject = new Button("Reject selected event");
-            reject.setId("admin-reject-listed-event");
-            reject.setDisable(true);
-            reject.setOnAction(e -> decideEvent(table, false));
-            table.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
-                boolean pending = selected != null && selected.approvalStatus() == EventApprovalStatus.PENDING;
-                approve.setDisable(!pending);
-                reject.setDisable(!pending);
-            });
-            approved = new VBox(10, table, new javafx.scene.layout.HBox(10, approve, reject));
+            approved = table;
         } catch (Exception ex) {
             Label failure = new Label("Could not load persisted events: " + AdminApplication.message(ex));
             failure.getStyleClass().add("admin-muted");
@@ -124,24 +130,16 @@ public final class AdminView {
     }
 
     private Node heading() {
-        Label title = new Label("Admin Dashboard");
+        User roleUser = activeUser;
+        Label title = new Label(roleUser == null ? "Admin Dashboard" : roleUser.dashboardLabel());
         title.getStyleClass().add("admin-title");
-        Label subtitle = new Label("Persisted events appear here. Review pending submissions on Event Approvals. Manage bookable venues on the Venues tab.");
+        Label subtitle = new Label("Published and legacy events appear here. Venue requests and schedule extensions are reviewed in their own tabs.");
         subtitle.getStyleClass().add("admin-subtitle");
         return new VBox(4, title, subtitle);
     }
 
-    private void decideEvent(TableView<Event> table, boolean approve) {
-        Event selected = table.getSelectionModel().getSelectedItem();
-        if (selected == null) return;
-        try {
-            dashboard.reviewEvent(adminId, selected.id(), approve);
-            status.setText((approve ? "Approved event " : "Rejected event ") + selected.name() + ".");
-            refresh();
-        } catch (Exception ex) {
-            status.setText("Could not review event: " + AdminApplication.message(ex));
-        }
-    }
+    AdminService.Profile adminProfile() { return adminProfile; }
+    String adminActor() { return adminProfile == null ? legacyAdminId : adminProfile.id(); }
 
     static TextField field(String prompt) {
         TextField field = new TextField(); field.setPromptText(prompt); field.getStyleClass().add("admin-input"); return field;

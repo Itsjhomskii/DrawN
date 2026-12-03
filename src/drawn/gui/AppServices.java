@@ -10,7 +10,7 @@ import drawn.service.event.EventPublishingService;
 import drawn.service.event.EventService;
 import drawn.service.event.ReservationService;
 import drawn.service.event.VenueExtensionService;
-import drawn.service.payment.CommissionPolicy;
+import drawn.service.payment.OrganizerEarningsService.CommissionPolicy;
 import drawn.service.payment.OrganizerEarningsService;
 import drawn.service.payment.PaymentService;
 import drawn.storage.AccountStore;
@@ -32,6 +32,7 @@ import java.time.Clock;
 /** GUI composition root, wired the same way as drawn.DrawN; all stateful operations remain in existing services. */
 public final class AppServices {
     private final AccountStore accounts;
+    private final drawn.storage.ProfilePhotoStore profilePhotos;
     private final CustomerAccessService customerAccess;
     private final EventService events;
     private final ReservationService reservations;
@@ -49,6 +50,7 @@ public final class AppServices {
 
     public AppServices(Path dataDirectory) {
         accounts = new AccountStore(dataDirectory);
+        profilePhotos = new drawn.storage.ProfilePhotoStore(dataDirectory);
         EventRepository eventRepository = new EventRepository(dataDirectory);
         ReservationRepository reservationRepository = new ReservationRepository(dataDirectory);
         PaymentRepository paymentRepository = new PaymentRepository(dataDirectory);
@@ -88,6 +90,7 @@ public final class AppServices {
     }
 
     public AccountStore accounts() { return accounts; }
+    public drawn.storage.ProfilePhotoStore profilePhotos() { return profilePhotos; }
     public CustomerAccessService customerAccess() { return customerAccess; }
     public EventService events() { return events; }
     public ReservationService reservations() { return reservations; }

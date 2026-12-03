@@ -2,8 +2,6 @@ package drawn.service.customer;
 
 import drawn.model.event.Event;
 import drawn.model.event.EventDraft;
-import drawn.model.event.EventPurpose;
-import drawn.model.event.EventVisibility;
 import drawn.model.user.Customer;
 import drawn.model.ticket.TicketType;
 import drawn.service.event.EventService;
@@ -33,8 +31,8 @@ public final class CustomerEventCreationService {
         Event saved = null;
         try {
             saved = events.createPublishedForApprovedReservation(customer, draft, reservationId);
-            if (draft.visibility() == EventVisibility.PRIVATE) privateAccess.save(saved.id(), privateKeyword);
-            if (draft.purpose() == EventPurpose.TICKETED_EVENT) {
+            if (draft.visibility() == Event.Visibility.PRIVATE) privateAccess.save(saved.id(), privateKeyword);
+            if (draft.purpose() == Event.Purpose.TICKETED_EVENT) {
                 String eventId = saved.id();
                 LocalDateTime defaultStart = LocalDateTime.now().withSecond(0).withNano(0);
                 LocalDateTime defaultDeadline = draft.date().atTime(draft.startTime()).minusMinutes(1);

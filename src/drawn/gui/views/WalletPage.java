@@ -320,7 +320,7 @@ final class WalletPage {
     }
 
     private String reservationState(VenueReservation reservation) {
-        String approval = reservation.status() == drawn.model.event.BookingStatus.PENDING
+        String approval = reservation.status() == drawn.model.event.VenueReservation.BookingStatus.PENDING
                 ? "Pending admin approval"
                 : CustomerText.reservationStatus(reservation, linkedEvent(reservation));
         return approval + " · " + reservation.paymentStatus().name();

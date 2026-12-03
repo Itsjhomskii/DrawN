@@ -1,9 +1,9 @@
 package drawn.service.admin;
 
-import drawn.model.event.BookingStatus;
+import drawn.model.event.VenueReservation;
+
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
-import drawn.model.event.VenueType;
 import drawn.storage.ReservationRepository;
 import drawn.storage.VenueRepository;
 
@@ -18,8 +18,8 @@ import java.util.Set;
 /** Lets the admin add venues to, and remove venues from, the catalog that event organizers book from. */
 public final class VenueService {
     /** Reservation states that still depend on the venue existing. */
-    private static final Set<BookingStatus> LIVE = EnumSet.of(BookingStatus.PENDING, BookingStatus.APPROVED,
-            BookingStatus.PENDING_PAYMENT, BookingStatus.CONFIRMED, BookingStatus.RESERVED);
+    private static final Set<VenueReservation.BookingStatus> LIVE = EnumSet.of(VenueReservation.BookingStatus.PENDING, VenueReservation.BookingStatus.APPROVED,
+            VenueReservation.BookingStatus.PENDING_PAYMENT, VenueReservation.BookingStatus.CONFIRMED, VenueReservation.BookingStatus.RESERVED);
 
     private final VenueRepository repository;
     private final ReservationRepository reservations;
@@ -35,7 +35,7 @@ public final class VenueService {
 
     public List<VenueCatalog.Entry> venues() { return VenueCatalog.entries(); }
 
-    public synchronized Venue add(String name, String category, VenueType type, int capacity,
+    public synchronized Venue add(String name, String category, Venue.Type type, int capacity,
                                   BigDecimal hourlyRate, BigDecimal halfDayRate) throws IOException {
         Venue venue = new Venue(name, type, capacity, hourlyRate, halfDayRate, halfDayRate);
         if (category == null || category.isBlank()) throw new IllegalArgumentException("Category is required.");

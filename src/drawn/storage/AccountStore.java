@@ -1,6 +1,7 @@
 package drawn.storage;
 
-import drawn.model.user.ContactMethod;
+import drawn.model.user.Customer;
+
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -39,7 +40,7 @@ public final class AccountStore {
             if (fields.size() != 9) throw new IOException("Invalid customer record in " + accountsFile);
             try {
                 result.add(new Account(fields.get(0), fields.get(1), fields.get(2), fields.get(3),
-                        fields.get(4), fields.get(5), ContactMethod.valueOf(fields.get(6)), fields.get(7),
+                        fields.get(4), fields.get(5), Customer.ContactMethod.valueOf(fields.get(6)), fields.get(7),
                         new BigDecimal(fields.get(8))));
             } catch (RuntimeException ex) {
                 throw new IOException("Invalid customer record in " + accountsFile, ex);
@@ -113,6 +114,32 @@ public final class AccountStore {
     public synchronized Account findAccount(String accountId) throws IOException {
         return loadAccounts().stream().filter(a -> a.getId().equals(accountId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Account not found."));
+    }
+
+    /** Updates profile fields as one account-file transaction. Contact uniqueness is enforced across both fields. */
+    public synchronized Account updateProfile(String accountId, String firstName, String lastName,
+                                              String email, String phone) throws IOException {
+        if (firstName == null || firstName.isBlank() || lastName == null || lastName.isBlank())
+            throw new IllegalArgumentException("First and last name are required.");
+        String cleanEmail = email == null ? "" : email.trim();
+        String cleanPhone = phone == null ? "" : phone.trim();
+        if (cleanEmail.isEmpty() && cleanPhone.isEmpty())
+            throw new IllegalArgumentException("Add an email address or phone number to your account.");
+        if (!cleanEmail.isEmpty()) cleanEmail = drawn.service.customer.CustomerAccessService.normalizeEmail(cleanEmail);
+        if (!cleanPhone.isEmpty()) cleanPhone = drawn.service.customer.CustomerAccessService.normalizePhone(cleanPhone);
+
+        List<Account> all = loadAccounts();
+        Account stored = all.stream().filter(a -> a.getId().equals(accountId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Account not found."));
+        for (Account other : all) {
+            if (other == stored) continue;
+            if ((!cleanEmail.isEmpty() && cleanEmail.equalsIgnoreCase(other.getEmail()))
+                    || (!cleanPhone.isEmpty() && cleanPhone.equals(other.getPhone())))
+                throw new IllegalArgumentException("That email or phone number is already registered to another account.");
+        }
+        stored.updateProfile(firstName.trim(), lastName.trim(), cleanEmail, cleanPhone);
+        writeAccountsAtomic(all);
+        return stored;
     }
 
     private void changeBalance(Account account, BigDecimal amount, String reference, boolean refund) throws IOException {
@@ -295,17 +322,17 @@ public final class AccountStore {
 
     public static final class Account {
         private final String id;
-        private final String firstName;
-        private final String lastName;
+        private String firstName;
+        private String lastName;
         private final String dateOfBirth;
-        private final String email;
-        private final String phone;
-        private final ContactMethod contactMethod;
+        private String email;
+        private String phone;
+        private final Customer.ContactMethod contactMethod;
         private final String password;
         private BigDecimal walletBalance;
 
         public Account(String id, String firstName, String lastName, String dateOfBirth, String email,
-                       String phone, ContactMethod contactMethod, String password, BigDecimal walletBalance) {
+                       String phone, Customer.ContactMethod contactMethod, String password, BigDecimal walletBalance) {
             this.id = id; this.firstName = firstName; this.lastName = lastName; this.dateOfBirth = dateOfBirth;
             this.email = email; this.phone = phone; this.contactMethod = contactMethod; this.password = password;
             this.walletBalance = walletBalance;
@@ -317,11 +344,14 @@ public final class AccountStore {
         public String getDateOfBirth() { return dateOfBirth; }
         public String getEmail() { return email; }
         public String getPhone() { return phone; }
-        public ContactMethod getContactMethod() { return contactMethod; }
-        public String getContactValue() { return contactMethod == ContactMethod.EMAIL ? email : phone; }
+        public Customer.ContactMethod getContactMethod() { return contactMethod; }
+        public String getContactValue() { return contactMethod == Customer.ContactMethod.EMAIL ? email : phone; }
         public String getPassword() { return password; }
         public BigDecimal getWalletBalance() { return walletBalance; }
         public void setWalletBalance(BigDecimal balance) { walletBalance = balance; }
+        private void updateProfile(String first, String last, String updatedEmail, String updatedPhone) {
+            firstName = first; lastName = last; email = updatedEmail; phone = updatedPhone;
+        }
     }
 
     public record Transaction(String type, BigDecimal amount, BigDecimal balanceAfter, LocalDateTime timestamp) { }

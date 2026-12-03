@@ -1,6 +1,7 @@
 package drawn.model.event;
 
-import drawn.model.payment.PaymentStatus;
+import drawn.model.payment.PaymentTransaction;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -8,8 +9,11 @@ import java.util.Objects;
 
 public record VenueReservation(String id, String eventId, String organizerId, String venueName,
                               LocalDate date, LocalTime startTime, LocalTime endTime,
-                              ReservationPricing pricing, BigDecimal cost, BookingStatus status,
-                              PaymentStatus paymentStatus, String declineReason) {
+                              VenueReservation.Pricing pricing, BigDecimal cost, VenueReservation.BookingStatus status,
+                              PaymentTransaction.Status paymentStatus, String declineReason) {
+    public enum BookingStatus { PENDING, APPROVED, DECLINED, PENDING_PAYMENT, CONFIRMED, RESERVED, CANCELLED, EXPIRED }
+    public enum Pricing { HOURLY, HALF_DAY_MORNING, HALF_DAY_AFTERNOON }
+
     public VenueReservation {
         id = required(id, "Reservation ID");
         eventId = eventId == null ? "" : eventId.trim();
@@ -34,12 +38,12 @@ public record VenueReservation(String id, String eventId, String organizerId, St
         return result;
     }
 
-    public VenueReservation withStatus(BookingStatus next, String reason) {
+    public VenueReservation withStatus(VenueReservation.BookingStatus next, String reason) {
         return new VenueReservation(id, eventId, organizerId, venueName, date, startTime, endTime,
                 pricing, cost, next, paymentStatus, reason);
     }
 
-    public VenueReservation withPayment(PaymentStatus next) {
+    public VenueReservation withPayment(PaymentTransaction.Status next) {
         return new VenueReservation(id, eventId, organizerId, venueName, date, startTime, endTime,
                 pricing, cost, status, next, declineReason);
     }

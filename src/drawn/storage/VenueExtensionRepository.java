@@ -1,6 +1,5 @@
 package drawn.storage;
 
-import drawn.model.event.ExtensionRequestStatus;
 import drawn.model.event.VenueExtensionRequest;
 
 import java.io.IOException;
@@ -44,7 +43,7 @@ public final class VenueExtensionRepository {
             try {
                 result.add(new VenueExtensionRequest(f.get(0), f.get(1), f.get(2), f.get(3),
                         LocalTime.parse(f.get(4)), new BigDecimal(f.get(5)), LocalDateTime.parse(f.get(6)),
-                        ExtensionRequestStatus.valueOf(f.get(7)), f.get(8)));
+                        VenueExtensionRequest.Status.valueOf(f.get(7)), f.get(8)));
             } catch (RuntimeException ex) {
                 throw new IOException("Invalid venue extension request record.", ex);
             }
@@ -69,7 +68,7 @@ public final class VenueExtensionRepository {
 
     public synchronized boolean hasPendingForEvent(String eventId) throws IOException {
         return findAll().stream().anyMatch(request -> request.eventId().equals(eventId)
-                && request.status() == ExtensionRequestStatus.PENDING);
+                && request.status() == VenueExtensionRequest.Status.PENDING);
     }
 
     public synchronized List<VenueExtensionRequest> forEvent(String eventId) throws IOException {
@@ -82,8 +81,8 @@ public final class VenueExtensionRepository {
         for (int i = 1; i < rows.size(); i++) {
             if (rows.get(i).isBlank()) continue;
             List<String> f = parse(rows.get(i));
-            if (f.size() == 9 && f.get(2).equals(eventId) && f.get(7).equals(ExtensionRequestStatus.PENDING.name())) {
-                f.set(7, ExtensionRequestStatus.CANCELLED.name());
+            if (f.size() == 9 && f.get(2).equals(eventId) && f.get(7).equals(VenueExtensionRequest.Status.PENDING.name())) {
+                f.set(7, VenueExtensionRequest.Status.CANCELLED.name());
                 f.set(8, "Event cancelled by organizer");
                 rows.set(i, csv(f.toArray(String[]::new)));
                 changed = true;

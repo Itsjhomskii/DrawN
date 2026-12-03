@@ -1,21 +1,17 @@
 package drawn.service.event;
 
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
 import drawn.model.event.EventDraft;
-import drawn.model.event.EventPurpose;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.TicketCategory;
 import drawn.model.event.VenueCatalog;
 import drawn.model.event.VenueReservation;
-import drawn.model.event.BookingStatus;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.user.Customer;
 import drawn.storage.EventRepository;
 import drawn.storage.ReservationRepository;
 import drawn.storage.TicketRepository;
 import drawn.storage.PaymentRepository;
-import drawn.model.payment.PaymentPurpose;
 
 import java.io.IOException;
 import java.time.Clock;
@@ -75,7 +71,7 @@ public final class EventService {
 
         Event event = new Event(UUID.randomUUID().toString(), organizer.getId(), draft.name(), draft.description(),
                 draft.type(), draft.purpose(), draft.visibility(), draft.date(), draft.startTime(), draft.endTime(),
-                draft.expectedAttendance(), draft.venue(), EventApprovalStatus.DRAFT, LocalDateTime.now(clock),
+                draft.expectedAttendance(), draft.venue(), Event.ApprovalStatus.DRAFT, LocalDateTime.now(clock),
                 categories);
         repository.save(event);
         return event;
@@ -90,19 +86,19 @@ public final class EventService {
     /** Saves configured event details separately from the later publication action. */
     public Event createConfiguredForApprovedReservation(Customer organizer, EventDraft draft, String reservationId)
             throws IOException {
-        return createForApprovedReservation(organizer, draft, reservationId, EventApprovalStatus.APPROVED);
+        return createForApprovedReservation(organizer, draft, reservationId, Event.ApprovalStatus.APPROVED);
     }
 
     /** Creates a complete customer event after its venue reservation has been approved. */
     public Event createPublishedForApprovedReservation(Customer organizer, EventDraft draft, String reservationId)
             throws IOException {
-        return createForApprovedReservation(organizer, draft, reservationId, EventApprovalStatus.PUBLISHED);
+        return createForApprovedReservation(organizer, draft, reservationId, Event.ApprovalStatus.PUBLISHED);
     }
 
     private Event createForApprovedReservation(Customer organizer, EventDraft draft, String reservationId,
-                                               EventApprovalStatus initialStatus) throws IOException {
+                                               Event.ApprovalStatus initialStatus) throws IOException {
         validateDraft(organizer, draft);
-        if (draft.purpose() == EventPurpose.TICKETED_EVENT && draft.ticketCategories().isEmpty())
+        if (draft.purpose() == Event.Purpose.TICKETED_EVENT && draft.ticketCategories().isEmpty())
             throw new IllegalArgumentException("Commercial events need at least one ticket category.");
         if (reservations == null || payments == null)
             throw new IllegalStateException("Reservation validation is not configured.");
@@ -144,17 +140,17 @@ public final class EventService {
 
     public Event submitDraft(Customer organizer, String eventId) throws IOException {
         Event event = owned(organizer, eventId);
-        if (event.approvalStatus() != EventApprovalStatus.DRAFT && event.approvalStatus() != EventApprovalStatus.REJECTED)
+        if (event.approvalStatus() != Event.ApprovalStatus.DRAFT && event.approvalStatus() != Event.ApprovalStatus.REJECTED)
             throw new IllegalArgumentException("Only draft or rejected events can be submitted.");
         validateSubmittable(event, organizer);
-        repository.updateStatus(eventId, EventApprovalStatus.PENDING);
-        return withStatus(event, EventApprovalStatus.PENDING);
+        repository.updateStatus(eventId, Event.ApprovalStatus.PENDING);
+        return withStatus(event, Event.ApprovalStatus.PENDING);
     }
 
     public Event editDraft(Customer organizer, String eventId, EventDraft draft) throws IOException {
         Event existing = owned(organizer, eventId);
-        if (existing.approvalStatus() != EventApprovalStatus.DRAFT
-                && existing.approvalStatus() != EventApprovalStatus.REJECTED)
+        if (existing.approvalStatus() != Event.ApprovalStatus.DRAFT
+                && existing.approvalStatus() != Event.ApprovalStatus.REJECTED)
             throw new IllegalArgumentException("Only draft or rejected events can be edited.");
         validateDraft(organizer, draft);
         Event updated = new Event(existing.id(), existing.organizerId(), draft.name().trim(), draft.description().trim(),
@@ -168,8 +164,8 @@ public final class EventService {
     /** Updates event details while preserving the approved reservation's venue and schedule. */
     public void validateConfiguredEvent(Customer organizer, String eventId, EventDraft draft) throws IOException {
         Event existing = owned(organizer, eventId);
-        if (existing.approvalStatus() != EventApprovalStatus.APPROVED
-                && existing.approvalStatus() != EventApprovalStatus.PUBLISHED)
+        if (existing.approvalStatus() != Event.ApprovalStatus.APPROVED
+                && existing.approvalStatus() != Event.ApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("Only approved or published events can be edited.");
         EventDraft fixedSchedule = new EventDraft(draft.name(), draft.description(), draft.type(), draft.purpose(),
                 draft.visibility(), existing.date(), existing.startTime(), existing.endTime(), draft.expectedAttendance(),
@@ -179,8 +175,8 @@ public final class EventService {
 
     public Event editConfiguredEvent(Customer organizer, String eventId, EventDraft draft) throws IOException {
         Event existing = owned(organizer, eventId);
-        if (existing.approvalStatus() != EventApprovalStatus.APPROVED
-                && existing.approvalStatus() != EventApprovalStatus.PUBLISHED)
+        if (existing.approvalStatus() != Event.ApprovalStatus.APPROVED
+                && existing.approvalStatus() != Event.ApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("Only approved or published events can be edited.");
         EventDraft fixedSchedule = new EventDraft(draft.name(), draft.description(), draft.type(), draft.purpose(),
                 draft.visibility(), existing.date(), existing.startTime(), existing.endTime(), draft.expectedAttendance(),
@@ -197,24 +193,24 @@ public final class EventService {
     public void deleteDraft(Customer organizer, String eventId) throws IOException {
         if (reservations == null) throw new IllegalStateException("Reservation validation is not configured.");
         Event event = owned(organizer, eventId);
-        if (event.approvalStatus() != EventApprovalStatus.DRAFT)
+        if (event.approvalStatus() != Event.ApprovalStatus.DRAFT)
             throw new IllegalArgumentException("Only draft events can be deleted.");
         String linkedReservationId = repository.reservationId(eventId);
         List<VenueReservation> linked = reservations.findAll().stream()
                 .filter(r -> r.eventId().equals(eventId) || r.id().equals(linkedReservationId)).toList();
         for (VenueReservation reservation : linked) {
-            if (reservation.status() != BookingStatus.CANCELLED && reservation.status() != BookingStatus.DECLINED
-                    && reservation.status() != BookingStatus.EXPIRED)
+            if (reservation.status() != VenueReservation.BookingStatus.CANCELLED && reservation.status() != VenueReservation.BookingStatus.DECLINED
+                    && reservation.status() != VenueReservation.BookingStatus.EXPIRED)
                 throw new IllegalArgumentException("Cancel or resolve the associated reservation before deleting this draft.");
-            if (reservation.paymentStatus() == PaymentStatus.PENDING_VERIFICATION
-                    || reservation.paymentStatus() == PaymentStatus.PAID || reservation.paymentStatus() == PaymentStatus.VERIFIED)
+            if (reservation.paymentStatus() == PaymentTransaction.Status.PENDING_VERIFICATION
+                    || reservation.paymentStatus() == PaymentTransaction.Status.PAID || reservation.paymentStatus() == PaymentTransaction.Status.VERIFIED)
                 throw new IllegalArgumentException("Resolve the reservation payment or refund before deleting this draft.");
             if (payments != null) {
                 List<drawn.model.payment.PaymentTransaction> history = payments.findAll().stream()
-                        .filter(p -> p.referenceId().equals(reservation.id()) && p.purpose() == PaymentPurpose.VENUE_BOOKING).toList();
-                boolean completedPayment = history.stream().anyMatch(p -> p.status() == PaymentStatus.PAID || p.status() == PaymentStatus.VERIFIED);
-                boolean completedRefund = history.stream().anyMatch(p -> p.status() == PaymentStatus.REFUNDED);
-                boolean pending = history.stream().anyMatch(p -> p.status() == PaymentStatus.PENDING_VERIFICATION);
+                        .filter(p -> p.referenceId().equals(reservation.id()) && p.purpose() == PaymentTransaction.Purpose.VENUE_BOOKING).toList();
+                boolean completedPayment = history.stream().anyMatch(p -> p.status() == PaymentTransaction.Status.PAID || p.status() == PaymentTransaction.Status.VERIFIED);
+                boolean completedRefund = history.stream().anyMatch(p -> p.status() == PaymentTransaction.Status.REFUNDED);
+                boolean pending = history.stream().anyMatch(p -> p.status() == PaymentTransaction.Status.PENDING_VERIFICATION);
                 if (pending || (completedPayment && !completedRefund))
                     throw new IllegalArgumentException("Resolve the reservation payment or refund before deleting this draft.");
             }
@@ -223,26 +219,26 @@ public final class EventService {
     }
 
     public List<Event> pendingReview() throws IOException {
-        return repository.findAll().stream().filter(e -> e.approvalStatus() == EventApprovalStatus.PENDING).toList();
+        return repository.findAll().stream().filter(e -> e.approvalStatus() == Event.ApprovalStatus.PENDING).toList();
     }
 
     public void review(String eventId, boolean approved) throws IOException {
         Event event = repository.findAll().stream().filter(e -> e.id().equals(eventId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Event not found."));
-        if (event.approvalStatus() != EventApprovalStatus.PENDING)
+        if (event.approvalStatus() != Event.ApprovalStatus.PENDING)
             throw new IllegalArgumentException("Only pending events can be reviewed.");
-        repository.updateStatus(eventId, approved ? EventApprovalStatus.APPROVED : EventApprovalStatus.REJECTED);
+        repository.updateStatus(eventId, approved ? Event.ApprovalStatus.APPROVED : Event.ApprovalStatus.REJECTED);
     }
 
     public void publish(Customer organizer, String eventId) throws IOException {
         Event event = owned(organizer, eventId);
-        if (event.approvalStatus() == EventApprovalStatus.PUBLISHED)
+        if (event.approvalStatus() == Event.ApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("Event is already published.");
-        if (event.approvalStatus() != EventApprovalStatus.DRAFT && event.approvalStatus() != EventApprovalStatus.PENDING
-                && event.approvalStatus() != EventApprovalStatus.APPROVED)
+        if (event.approvalStatus() != Event.ApprovalStatus.DRAFT && event.approvalStatus() != Event.ApprovalStatus.PENDING
+                && event.approvalStatus() != Event.ApprovalStatus.APPROVED)
             throw new IllegalArgumentException("This event cannot be published in its current status.");
         validateSubmittable(event, organizer);
-        repository.updateStatus(eventId, EventApprovalStatus.PUBLISHED);
+        repository.updateStatus(eventId, Event.ApprovalStatus.PUBLISHED);
     }
 
     private Event owned(Customer organizer, String eventId) throws IOException {
@@ -268,18 +264,18 @@ public final class EventService {
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("An associated reservation is required."));
         if (!reservation.organizerId().equals(organizer.getId()) || !reservation.eventId().equals(event.id()))
             throw new IllegalArgumentException("The reservation must belong to this customer and event.");
-        boolean approved = reservation.status() == BookingStatus.APPROVED || reservation.status() == BookingStatus.CONFIRMED;
-        if (!approved || (reservation.paymentStatus() != PaymentStatus.PAID
-                && reservation.paymentStatus() != PaymentStatus.VERIFIED))
+        boolean approved = reservation.status() == VenueReservation.BookingStatus.APPROVED || reservation.status() == VenueReservation.BookingStatus.CONFIRMED;
+        if (!approved || (reservation.paymentStatus() != PaymentTransaction.Status.PAID
+                && reservation.paymentStatus() != PaymentTransaction.Status.VERIFIED))
             throw new IllegalArgumentException("The associated reservation must be approved and fully paid.");
         List<drawn.model.payment.PaymentTransaction> reservationPayments = payments.findAll().stream()
                 .filter(payment -> payment.customerId().equals(organizer.getId())
-                        && payment.referenceId().equals(reservation.id()) && payment.purpose() == PaymentPurpose.VENUE_BOOKING)
+                        && payment.referenceId().equals(reservation.id()) && payment.purpose() == PaymentTransaction.Purpose.VENUE_BOOKING)
                 .toList();
         boolean recordedPayment = reservationPayments.stream().anyMatch(payment ->
-                (payment.status() == PaymentStatus.PAID || payment.status() == PaymentStatus.VERIFIED)
+                (payment.status() == PaymentTransaction.Status.PAID || payment.status() == PaymentTransaction.Status.VERIFIED)
                         && payment.amount().compareTo(reservation.cost()) == 0);
-        boolean refunded = reservationPayments.stream().anyMatch(payment -> payment.status() == PaymentStatus.REFUNDED);
+        boolean refunded = reservationPayments.stream().anyMatch(payment -> payment.status() == PaymentTransaction.Status.REFUNDED);
         if (!recordedPayment || refunded) throw new IllegalArgumentException("The associated reservation has no matching completed payment record.");
         if (!reservation.date().equals(event.date()) || !reservation.startTime().equals(event.startTime())
                 || !reservation.endTime().equals(event.endTime()) || !reservation.venueName().equals(event.venue().name()))
@@ -310,7 +306,7 @@ public final class EventService {
         if (!draft.venue().supports(draft.purpose())) throw new IllegalArgumentException("The selected venue does not support that event purpose.");
         if (draft.expectedAttendance() > draft.venue().capacity()) throw new IllegalArgumentException("Expected attendance exceeds the selected venue capacity.");
         List<TicketCategory> categories = List.copyOf(draft.ticketCategories());
-        if (draft.purpose() == EventPurpose.SOCIAL_GATHERING && !categories.isEmpty()) throw new IllegalArgumentException("Social gatherings cannot have ticket categories.");
+        if (draft.purpose() == Event.Purpose.SOCIAL_GATHERING && !categories.isEmpty()) throw new IllegalArgumentException("Social gatherings cannot have ticket categories.");
         int totalTicketQuantity = categories.stream().mapToInt(TicketCategory::quantity).sum();
         if (totalTicketQuantity > draft.venue().capacity())
             throw new IllegalArgumentException("Total ticket quantity exceeds venue capacity.");
@@ -327,24 +323,24 @@ public final class EventService {
             throw new IllegalArgumentException("The reservation must belong to this customer.");
         if (!reservation.eventId().isBlank())
             throw new IllegalArgumentException("This reservation is already linked to another event.");
-        if (reservation.status() != BookingStatus.APPROVED && reservation.status() != BookingStatus.CONFIRMED)
+        if (reservation.status() != VenueReservation.BookingStatus.APPROVED && reservation.status() != VenueReservation.BookingStatus.CONFIRMED)
             throw new IllegalArgumentException("Your reservation is awaiting administrator approval.");
-        if (reservation.paymentStatus() != PaymentStatus.PAID && reservation.paymentStatus() != PaymentStatus.VERIFIED)
+        if (reservation.paymentStatus() != PaymentTransaction.Status.PAID && reservation.paymentStatus() != PaymentTransaction.Status.VERIFIED)
             throw new IllegalArgumentException("The associated reservation must be fully paid.");
         if (!reservation.date().equals(draft.date()) || !reservation.startTime().equals(draft.startTime())
                 || !reservation.endTime().equals(draft.endTime()) || !reservation.venueName().equals(draft.venue().name()))
             throw new IllegalArgumentException("The event must match the approved venue reservation schedule.");
         boolean recordedPayment = payments.findAll().stream().anyMatch(payment -> payment.customerId().equals(organizer.getId())
-                && payment.referenceId().equals(reservation.id()) && payment.purpose() == PaymentPurpose.VENUE_BOOKING
-                && (payment.status() == PaymentStatus.PAID || payment.status() == PaymentStatus.VERIFIED)
+                && payment.referenceId().equals(reservation.id()) && payment.purpose() == PaymentTransaction.Purpose.VENUE_BOOKING
+                && (payment.status() == PaymentTransaction.Status.PAID || payment.status() == PaymentTransaction.Status.VERIFIED)
                 && payment.amount().compareTo(reservation.cost()) == 0);
         boolean refunded = payments.findAll().stream().anyMatch(payment -> payment.referenceId().equals(reservation.id())
-                && payment.purpose() == PaymentPurpose.VENUE_BOOKING && payment.status() == PaymentStatus.REFUNDED);
+                && payment.purpose() == PaymentTransaction.Purpose.VENUE_BOOKING && payment.status() == PaymentTransaction.Status.REFUNDED);
         if (!recordedPayment || refunded)
             throw new IllegalArgumentException("The associated reservation has no matching completed payment record.");
     }
 
-    private static Event withStatus(Event e, EventApprovalStatus status) {
+    private static Event withStatus(Event e, Event.ApprovalStatus status) {
         return new Event(e.id(), e.organizerId(), e.name(), e.description(), e.type(), e.purpose(), e.visibility(),
                 e.date(), e.startTime(), e.endTime(), e.expectedAttendance(), e.venue(), status, e.submittedAt(), e.ticketCategories());
     }
@@ -368,12 +364,12 @@ public final class EventService {
     public Event extendPublishedEvent(String eventId, LocalTime newEndTime) throws IOException {
         Event event = repository.findAll().stream().filter(candidate -> candidate.id().equals(eventId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Event not found."));
-        if (event.approvalStatus() != EventApprovalStatus.PUBLISHED)
+        if (event.approvalStatus() != Event.ApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("Only a published event can be extended.");
         if (!event.date().atTime(event.startTime()).isAfter(LocalDateTime.now(clock))
                 || newEndTime == null || !newEndTime.isAfter(event.endTime()))
             throw new IllegalArgumentException("The event extension must end later before the event starts.");
-        ReservationService.validatePricing(event.endTime(), newEndTime, ReservationPricing.HOURLY);
+        ReservationService.validatePricing(event.endTime(), newEndTime, VenueReservation.Pricing.HOURLY);
         if (reservations != null)
             new ReservationService(repository, reservations, clock).ensureScheduleAvailable(event.venue().name(),
                     event.date(), event.startTime(), newEndTime, repository.reservationId(event.id()));
@@ -394,7 +390,7 @@ public final class EventService {
     }
 
     public long pendingCountFor(Customer customer) throws IOException {
-        return eventsFor(customer).stream().filter(event -> event.approvalStatus() == EventApprovalStatus.PENDING).count();
+        return eventsFor(customer).stream().filter(event -> event.approvalStatus() == Event.ApprovalStatus.PENDING).count();
     }
 
     public List<Event> publicApprovedEvents() throws IOException {

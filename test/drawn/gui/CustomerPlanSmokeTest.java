@@ -1,22 +1,17 @@
 package drawn.gui.views;
 
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.gui.AppServices;
 import drawn.gui.AppSession;
 import drawn.gui.DrawNApplication;
 import drawn.gui.views.Ui;
-import drawn.model.event.BookingStatus;
 import drawn.model.event.EventDraft;
 import drawn.model.event.Event;
-import drawn.model.event.EventPurpose;
-import drawn.model.event.EventType;
-import drawn.model.event.EventVisibility;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.TicketCategory;
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentStatus;
-import drawn.model.user.ContactMethod;
 import drawn.model.user.Customer;
 import drawn.storage.AccountStore;
 import javafx.application.Platform;
@@ -69,7 +64,7 @@ public final class CustomerPlanSmokeTest {
         try {
             AppServices services = new AppServices(data);
             var registration = services.customerAccess().register("Customer", "Smoke", LocalDate.now().minusYears(30),
-                    ContactMethod.EMAIL, "smoke@example.test", "not-used", new BigDecimal("20000.00"));
+                    Customer.ContactMethod.EMAIL, "smoke@example.test", "not-used", new BigDecimal("20000.00"));
             Customer customer = registration.customer();
             AccountStore.Account account = registration.account();
             AppSession session = new AppSession(); session.start(account, customer);
@@ -177,11 +172,11 @@ public final class CustomerPlanSmokeTest {
                 @Override public void info(String header, String body) { }
                 @Override public void error(String header, String body) { throw new AssertionError(header + ": " + body); }
             });
-            combo(shell.currentContent(), "venue-purpose", EventPurpose.TICKETED_EVENT);
+            combo(shell.currentContent(), "venue-purpose", Event.Purpose.TICKETED_EVENT);
             ((DatePicker) findById(shell.currentContent(), "venue-date")).setValue(LocalDate.now().plusDays(20));
             field(shell.currentContent(), "venue-start").setText("08:00");
             field(shell.currentContent(), "venue-end").setText("12:00");
-            combo(shell.currentContent(), "venue-pricing", ReservationPricing.HALF_DAY_MORNING);
+            combo(shell.currentContent(), "venue-pricing", VenueReservation.Pricing.HALF_DAY_MORNING);
             button(shell.currentContent(), "venue-pay").fire();
             refresh(root);
             snapshot(stage, "venue-confirmation");
@@ -189,7 +184,7 @@ public final class CustomerPlanSmokeTest {
                     "successful booking confirmation displays PENDING / PAID");
             check(text(shell.currentContent()).contains("awaiting administrator approval"), "confirmation says approval is still required");
             VenueReservation paid = services.reservationService().forCustomer(customer).get(0);
-            check(paid.status() == BookingStatus.PENDING && paid.paymentStatus() == PaymentStatus.PAID,
+            check(paid.status() == VenueReservation.BookingStatus.PENDING && paid.paymentStatus() == PaymentTransaction.Status.PAID,
                     "GUI request preserves pay-first pending status");
             check(account.getWalletBalance().compareTo(new BigDecimal("14000.00")) == 0,
                     "wallet is charged once after confirmation");
@@ -219,7 +214,7 @@ public final class CustomerPlanSmokeTest {
             button(shell.currentContent(), "cancel-reservation").fire();
             refresh(root);
             VenueReservation cancelled = services.reservationService().forCustomer(customer).get(0);
-            check(cancelled.status() == BookingStatus.CANCELLED, "cancellation delegates through the existing service");
+            check(cancelled.status() == VenueReservation.BookingStatus.CANCELLED, "cancellation delegates through the existing service");
             check(account.getWalletBalance().compareTo(new BigDecimal("20000.00")) == 0,
                     "eligible cancellation refund is restored through the service");
 
@@ -323,11 +318,13 @@ public final class CustomerPlanSmokeTest {
 
             shell.showPage(MainShell.PROFILE);
             refresh(root);
-            check(findStyle(shell.currentContent(), "profile-card") != null && findStyle(shell.currentContent(), "profile-avatar") != null,
-                    "profile uses a standard account card");
+            check(findStyle(shell.currentContent(), "profile-redesign-card") != null
+                            && findById(shell.currentContent(), "profile-edit") != null
+                            && findStyle(shell.currentContent(), "customer-avatar") != null,
+                    "profile shows the redesign cards, avatar, and edit action");
 
             var buyerRegistration = services.customerAccess().register("Ticket", "Buyer", LocalDate.now().minusYears(25),
-                    ContactMethod.EMAIL, "ticket-buyer@example.test", "unused", new BigDecimal("2000.00"));
+                    Customer.ContactMethod.EMAIL, "ticket-buyer@example.test", "unused", new BigDecimal("2000.00"));
             Event ticketEvent = services.eventService().eventsFor(customer).stream()
                     .filter(event -> event.name().equals("Garden Concert")).findFirst().orElseThrow();
             var ticketType = services.publishing().ticketTypes(ticketEvent.id()).get(0);
@@ -369,17 +366,17 @@ public final class CustomerPlanSmokeTest {
                     "ticket details back arrow returns to the wallet with its list state");
             session.start(account, customer);
             var publicOrganizerRegistration = services.customerAccess().register("Public", "Organizer",
-                    LocalDate.now().minusYears(28), ContactMethod.EMAIL, "public-organizer@example.test",
+                    LocalDate.now().minusYears(28), Customer.ContactMethod.EMAIL, "public-organizer@example.test",
                     "unused", new BigDecimal("20000.00"));
             services.accounts().topUp(publicOrganizerRegistration.account(), new BigDecimal("20000.00"));
-            Venue publicVenue = VenueCatalog.all().stream().filter(venue -> venue.supports(EventPurpose.TICKETED_EVENT))
+            Venue publicVenue = VenueCatalog.all().stream().filter(venue -> venue.supports(Event.Purpose.TICKETED_EVENT))
                     .findFirst().orElseThrow();
             Event publicEvent = createFixtureEvent(services, publicOrganizerRegistration.customer(),
-                    publicOrganizerRegistration.account(), publicVenue, "Public Concert Example", EventType.CONCERT,
-                    EventVisibility.PUBLIC, LocalDate.now().plusDays(45), "");
+                    publicOrganizerRegistration.account(), publicVenue, "Public Concert Example", Event.Type.CONCERT,
+                    Event.Visibility.PUBLIC, LocalDate.now().plusDays(45), "");
             Event privateEvent = createFixtureEvent(services, publicOrganizerRegistration.customer(),
-                    publicOrganizerRegistration.account(), publicVenue, "Private Seminar Example", EventType.SEMINAR,
-                    EventVisibility.PRIVATE, LocalDate.now().plusDays(46), "smoke-private-key");
+                    publicOrganizerRegistration.account(), publicVenue, "Private Seminar Example", Event.Type.SEMINAR,
+                    Event.Visibility.PRIVATE, LocalDate.now().plusDays(46), "smoke-private-key");
 
             shell.showPage(MainShell.EXPLORE);
             refresh(root);
@@ -432,12 +429,12 @@ public final class CustomerPlanSmokeTest {
             Venue venue = venues.get(index);
             LocalDate date = LocalDate.now().plusDays(60 + index);
             VenueReservation reservation = services.venueWorkflow().requestAndPay(customer, account, venue, date,
-                    java.time.LocalTime.of(8, 0), java.time.LocalTime.NOON, ReservationPricing.HALF_DAY_MORNING);
+                    java.time.LocalTime.of(8, 0), java.time.LocalTime.NOON, VenueReservation.Pricing.HALF_DAY_MORNING);
             services.reservations().approve(reservation.id());
             if (index < eventNames.size()) {
                 EventDraft draft = new EventDraft(eventNames.get(index), "A customer organized ticketed gathering.",
-                        index == 0 ? EventType.CONCERT : EventType.FESTIVAL, EventPurpose.TICKETED_EVENT,
-                        EventVisibility.PUBLIC, date, java.time.LocalTime.of(8, 0), java.time.LocalTime.NOON,
+                        index == 0 ? Event.Type.CONCERT : Event.Type.FESTIVAL, Event.Purpose.TICKETED_EVENT,
+                        Event.Visibility.PUBLIC, date, java.time.LocalTime.of(8, 0), java.time.LocalTime.NOON,
                         60, venue, List.of(new TicketCategory("General", new BigDecimal("500.00"), 40)));
                 services.eventCreationService().create(customer, draft, reservation.id(), "");
             }
@@ -445,13 +442,13 @@ public final class CustomerPlanSmokeTest {
     }
 
     private static Event createFixtureEvent(AppServices services, Customer organizer, AccountStore.Account account,
-                                            Venue venue, String name, EventType type, EventVisibility visibility,
+                                            Venue venue, String name, Event.Type type, Event.Visibility visibility,
                                             LocalDate date, String privateKeyword) throws Exception {
         VenueReservation reservation = services.venueWorkflow().requestAndPay(organizer, account, venue, date,
-                java.time.LocalTime.of(14, 0), java.time.LocalTime.of(18, 0), ReservationPricing.HALF_DAY_AFTERNOON);
+                java.time.LocalTime.of(14, 0), java.time.LocalTime.of(18, 0), VenueReservation.Pricing.HALF_DAY_AFTERNOON);
         services.reservations().approve(reservation.id());
         EventDraft draft = new EventDraft(name, "Isolated customer discovery smoke fixture.", type,
-                EventPurpose.TICKETED_EVENT, visibility, date, java.time.LocalTime.of(14, 0),
+                Event.Purpose.TICKETED_EVENT, visibility, date, java.time.LocalTime.of(14, 0),
                 java.time.LocalTime.of(18, 0), 20, venue,
                 List.of(new TicketCategory("General", new BigDecimal("500.00"), 20)));
         return services.eventCreationService().create(organizer, draft, reservation.id(), privateKeyword);

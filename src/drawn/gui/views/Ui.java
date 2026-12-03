@@ -1,10 +1,23 @@
 package drawn.gui.views;
 
+import drawn.model.payment.PaymentTransaction;
+
+import drawn.model.event.Event;
+import drawn.model.event.VenueReservation;
+import java.math.BigDecimal;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -13,18 +26,22 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-
-import java.math.BigDecimal;
-import java.time.LocalTime;
-import java.time.format.DateTimeParseException;
-import java.util.List;
-import java.util.function.Function;
+import javafx.scene.Node;
+import javafx.scene.paint.Color;
+import javafx.scene.Scene;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import javafx.stage.StageStyle;
+import javafx.stage.Window;
 
 /** Shared presentation helpers: styled controls, tables, dialogs and text-to-value parsing. No business rules. */
 public final class Ui {
@@ -224,5 +241,236 @@ public final class Ui {
         @Override public void error(String header, String body) {
             DrawNDialog.notice(DrawNDialog.Tone.ERROR, header, body);
         }
+    }
+}
+
+final class DrawNDialog {
+    public enum Tone { SUCCESS, ERROR, INFO }
+    public enum Kind { PRIMARY, SECONDARY, DANGER, DANGER_OUTLINE }
+
+    private final VBox card;
+    private final Stage stage = new Stage(StageStyle.TRANSPARENT);
+    private final VBox body = new VBox(12);
+    private final HBox buttons = new HBox(10);
+    private final List<Button> buttonList = new ArrayList<>();
+    private String result;
+
+    public DrawNDialog(String title) { this(title, null); }
+
+    public DrawNDialog(String title, Node icon) {
+        Label heading = new Label(title);
+        heading.getStyleClass().add("dialog-title");
+        heading.setWrapText(true);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Button close = new Button("✕");
+        close.getStyleClass().add("dialog-close");
+        close.setFocusTraversable(false);
+        close.setOnAction(e -> stage.close());
+
+        HBox header = new HBox(10);
+        header.setAlignment(Pos.CENTER_LEFT);
+        if (icon != null) header.getChildren().add(icon);
+        header.getChildren().addAll(heading, spacer, close);
+
+        buttons.getStyleClass().add("dialog-buttons");
+        buttons.setAlignment(Pos.CENTER_RIGHT);
+
+        card = new VBox(header, body, buttons);
+        card.getStyleClass().add("dialog-card");
+        StackPane root = new StackPane(card);
+        root.getStyleClass().add("dialog-root");
+
+        Scene scene = new Scene(root);
+        scene.setFill(Color.TRANSPARENT);
+        scene.getStylesheets().add(DrawNDialog.class.getResource("/drawn/gui/styles/theme.css").toExternalForm());
+        scene.setOnKeyPressed(e -> { if (e.getCode() == KeyCode.ESCAPE) stage.close(); });
+        stage.setScene(scene);
+        stage.initModality(Modality.APPLICATION_MODAL);
+        Window owner = owner();
+        if (owner != null) stage.initOwner(owner);
+    }
+
+    public DrawNDialog add(Node... nodes) {
+        body.getChildren().addAll(nodes);
+        return this;
+    }
+
+    /** A button that closes the dialog and reports its key. */
+    public DrawNDialog button(String label, Kind kind, String key) {
+        return button(label, kind, d -> d.close(key));
+    }
+
+    public DrawNDialog idLast(String id) {
+        if (!buttonList.isEmpty()) buttonList.get(buttonList.size() - 1).setId(id);
+        return this;
+    }
+
+    /** Wider card for forms with several columns. */
+    public DrawNDialog wide() {
+        card.getStyleClass().add("dialog-wide");
+        return this;
+    }
+
+    /** A button with custom behaviour; call close(key) from it when the dialog should end. */
+    public DrawNDialog button(String label, Kind kind, Consumer<DrawNDialog> onClick) {
+        Button b = new Button(label);
+        b.getStyleClass().add(switch (kind) {
+            case PRIMARY -> "dialog-primary";
+            case SECONDARY -> "dialog-secondary";
+            case DANGER -> "dialog-danger";
+            case DANGER_OUTLINE -> "dialog-danger-outline";
+        });
+        b.setDefaultButton(kind == Kind.PRIMARY);
+        b.setOnAction(e -> onClick.accept(this));
+        buttonList.add(b);
+        buttons.getChildren().add(b);
+        if (buttonList.size() >= 2) {   // two or more buttons share the row evenly
+            for (Button x : buttonList) {
+                x.setMaxWidth(Double.MAX_VALUE);
+                HBox.setHgrow(x, Priority.ALWAYS);
+            }
+        }
+        return this;
+    }
+
+    public void close(String key) {
+        result = key;
+        stage.close();
+    }
+
+    /** Blocks until closed; empty when the dialog was dismissed with the X or Escape. */
+    public Optional<String> showAndWait() {
+        stage.showAndWait();
+        return Optional.ofNullable(result);
+    }
+
+    // ---- ready-made pieces ----
+
+    public static Label icon(Tone tone) {
+        Label label = new Label(switch (tone) { case SUCCESS -> "✓"; case ERROR -> "✕"; case INFO -> "i"; });
+        label.getStyleClass().addAll("dialog-icon", "dialog-icon-" + tone.name().toLowerCase());
+        return label;
+    }
+
+    public static Label text(String value) {
+        Label label = new Label(value);
+        label.setWrapText(true);
+        label.setMaxWidth(Double.MAX_VALUE);
+        return label;
+    }
+
+    public static Label muted(String value) {
+        Label label = text(value);
+        label.getStyleClass().add("secondary-text");
+        return label;
+    }
+
+    /** A tinted box: green for SUCCESS (also the neutral look), red for ERROR, amber for INFO. */
+    public static VBox tinted(Tone tone, Node... children) {
+        VBox box = new VBox(6, children);
+        box.getStyleClass().addAll("dialog-tint", "dialog-tint-" + tone.name().toLowerCase());
+        return box;
+    }
+
+    public static void notice(Tone tone, String title, String message) {
+        notice(tone, title, message, tone == Tone.SUCCESS ? "Done" : "Close");
+    }
+
+    public static void notice(Tone tone, String title, String message, String buttonLabel) {
+        new DrawNDialog(title, icon(tone))
+                .add(tinted(tone, text(message)))
+                .button(buttonLabel, tone == Tone.SUCCESS ? Kind.PRIMARY : Kind.SECONDARY, "ok")
+                .showAndWait();
+    }
+
+    public static boolean confirm(String title, Node content, String backLabel, String confirmLabel, boolean danger) {
+        return new DrawNDialog(title)
+                .add(content)
+                .button(backLabel, Kind.SECONDARY, "back")
+                .button(confirmLabel, danger ? Kind.DANGER : Kind.PRIMARY, "confirm")
+                .showAndWait().filter("confirm"::equals).isPresent();
+    }
+
+    private static Window owner() {
+        for (Window w : Window.getWindows()) if (w.isShowing() && w.isFocused() && w instanceof Stage) return w;
+        for (Window w : Window.getWindows()) if (w.isShowing() && w instanceof Stage) return w;
+        return null;
+    }
+}
+
+/** Shared icon-only back action for customer detail views. */
+final class BackNavigation {
+    private BackNavigation() { }
+
+    static Button button(Runnable navigateBack) {
+        Button back = new Button("", new DashboardIcon("fi fi-rr-arrow-small-left", 18));
+        back.setId("back-navigation");
+        back.getStyleClass().add("back-navigation");
+        back.setAccessibleText("Go Back");
+        back.setTooltip(new Tooltip("Go Back"));
+        back.setOnAction(event -> navigateBack.run());
+        return back;
+    }
+}
+
+/** Small presentation helpers for customer-facing enum and time values. */
+final class CustomerText {
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH);
+
+    private CustomerText() { }
+
+    static String words(Object value) {
+        if (value == null) return "Not provided";
+        String text = value.toString().replace('_', ' ').trim().toLowerCase(Locale.ROOT);
+        StringBuilder result = new StringBuilder(text.length());
+        boolean capitalize = true;
+        for (char ch : text.toCharArray()) {
+            result.append(capitalize && Character.isLetter(ch) ? Character.toUpperCase(ch) : ch);
+            capitalize = Character.isWhitespace(ch);
+        }
+        return result.toString();
+    }
+
+    static String time(LocalTime time) { return TIME.format(time); }
+
+    static String bookingStatus(VenueReservation.BookingStatus status) {
+        return status == VenueReservation.BookingStatus.RESERVED || status == VenueReservation.BookingStatus.PENDING_PAYMENT
+                ? "Pending" : words(status);
+    }
+
+    static String reservationSchedule(VenueReservation reservation) {
+        if (reservation.pricing() == VenueReservation.Pricing.HOURLY)
+            return reservation.date() + " • " + time(reservation.startTime()) + "–" + time(reservation.endTime())
+                    + " • " + words(reservation.pricing());
+        return reservation.date() + " • Half day • " + words(reservation.pricing()).replaceFirst("(?i)^half day ", "");
+    }
+
+    static String reservationStatus(VenueReservation reservation, Event linkedEvent) {
+        if (reservation.status() == VenueReservation.BookingStatus.CANCELLED || reservation.status() == VenueReservation.BookingStatus.EXPIRED)
+            return "Cancelled";
+        if (reservation.status() == VenueReservation.BookingStatus.DECLINED) return "Declined";
+        if (linkedEvent != null) {
+            if (linkedEvent.approvalStatus() == Event.ApprovalStatus.PUBLISHED) return "Published";
+            if (linkedEvent.approvalStatus() == Event.ApprovalStatus.CANCELLED
+                    || linkedEvent.approvalStatus() == Event.ApprovalStatus.CANCELLATION_PENDING) return "Cancelled";
+            if (linkedEvent.approvalStatus() == Event.ApprovalStatus.REJECTED) return "Declined";
+        }
+        if (reservation.status() == VenueReservation.BookingStatus.APPROVED || reservation.status() == VenueReservation.BookingStatus.CONFIRMED) return "Approved";
+        if (reservation.paymentStatus() == PaymentTransaction.Status.PAID || reservation.paymentStatus() == PaymentTransaction.Status.VERIFIED
+                || reservation.paymentStatus() == PaymentTransaction.Status.PENDING_VERIFICATION) return "Pending";
+        return "Pending";
+    }
+
+    static String eventStatus(Event event) {
+        return switch (event.approvalStatus()) {
+            case PUBLISHED -> "Published";
+            case APPROVED -> "Approved";
+            case PENDING -> "Legacy submission · publish when ready";
+            case CANCELLED -> "Cancelled";
+            case CANCELLATION_PENDING -> "Cancellation Pending";
+            case REJECTED -> "Declined";
+            default -> "Pending";
+        };
     }
 }

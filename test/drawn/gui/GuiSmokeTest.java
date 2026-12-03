@@ -1,11 +1,7 @@
 package drawn.gui;
 
 import drawn.gui.views.Ui;
-import drawn.model.event.EventPurpose;
 import drawn.model.event.Event;
-import drawn.model.event.EventType;
-import drawn.model.event.EventVisibility;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.TicketCategory;
 import drawn.model.event.VenueReservation;
 import drawn.model.event.VenueCatalog;
@@ -122,18 +118,18 @@ public final class GuiSmokeTest {
         fire("nav-Venue-Reservations");
         fire("open-request-venue");
         int commercialVenueIndex = VenueCatalog.all().indexOf(VenueCatalog.all().stream()
-                .filter(v -> v.supports(EventPurpose.TICKETED_EVENT)).findFirst().orElseThrow());
+                .filter(v -> v.supports(Event.Purpose.TICKETED_EVENT)).findFirst().orElseThrow());
         fire("venue-select-" + commercialVenueIndex);
-        select("venue-purpose", EventPurpose.TICKETED_EVENT);
+        select("venue-purpose", Event.Purpose.TICKETED_EVENT);
         ((DatePicker) node("venue-date")).setValue(LocalDate.now().plusDays(30));
         type("venue-start", "05:00");
         type("venue-end", "07:00");
-        select("venue-pricing", ReservationPricing.HOURLY);
+        select("venue-pricing", VenueReservation.Pricing.HOURLY);
         fire("venue-pay");
         expectNotice("ERROR Reservation request failed | Hourly reservations must fall between 06:00 and 23:00.");
         type("venue-start", "08:00");
         type("venue-end", "12:00");
-        select("venue-pricing", ReservationPricing.HALF_DAY_MORNING);
+        select("venue-pricing", VenueReservation.Pricing.HALF_DAY_MORNING);
         shot("05-request-venue");
         fire("venue-pay");
         expectNotice("CONFIRM Confirm full reservation payment?");
@@ -171,8 +167,8 @@ public final class GuiSmokeTest {
         fire("nav-My-Events");
         fire("create-event-from-reservation-" + booking.id().replaceAll("[^A-Za-z0-9_-]", "-"));
         awaitNode("create-publish");
-        select("create-purpose", EventPurpose.TICKETED_EVENT);
-        select("create-type", EventType.CONCERT);
+        select("create-purpose", Event.Purpose.TICKETED_EVENT);
+        select("create-type", Event.Type.CONCERT);
         type("create-name", "Iloilo Jazz Night");
         type("create-description", "An evening of live jazz by the river.");
         type("create-attendance", "80");
@@ -264,11 +260,11 @@ public final class GuiSmokeTest {
         fire("open-request-venue");
         int socialVenueIndex = VenueCatalog.all().indexOf(CustomerWorkflowService.venueNamed("The Veranda at MO2 Westown Hotel").orElseThrow());
         fire("venue-select-" + socialVenueIndex);
-        select("venue-purpose", EventPurpose.SOCIAL_GATHERING);
+        select("venue-purpose", Event.Purpose.SOCIAL_GATHERING);
         ((DatePicker) node("venue-date")).setValue(LocalDate.now().plusDays(40));
         type("venue-start", "13:00");
         type("venue-end", "17:00");
-        select("venue-pricing", ReservationPricing.HALF_DAY_AFTERNOON);
+        select("venue-pricing", VenueReservation.Pricing.HALF_DAY_AFTERNOON);
         fire("venue-pay");
         expectNotice("CONFIRM Confirm full reservation payment?");
         fire("confirmation-view-reservations");

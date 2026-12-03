@@ -1,6 +1,5 @@
 package drawn;
 
-import drawn.model.user.ContactMethod;
 import drawn.model.user.Customer;
 import drawn.storage.AccountStore;
 
@@ -19,18 +18,18 @@ public final class RegistrationWalletTest {
         try {
             AccountStore store = new AccountStore(directory);
             AccountStore.Account email = account("email-id", "Email", "User", "email@example.test", null,
-                    ContactMethod.EMAIL, "plainPassword", "0.00");
+                    Customer.ContactMethod.EMAIL, "plainPassword", "0.00");
             expectIllegalArgument(() -> registerWithAmount(store, email, new BigDecimal("499.99")));
             assert store.loadAccounts().isEmpty();
             store.register(email, new BigDecimal("500.00"));
             expectIllegalArgument(() -> register(store, account("duplicate-email", "Other", "Person",
-                    "EMAIL@example.test", null, ContactMethod.EMAIL, "other", "0.00")));
+                    "EMAIL@example.test", null, Customer.ContactMethod.EMAIL, "other", "0.00")));
 
             AccountStore.Account phone = account("phone-id", "Same", "Name", null, "+639123456789",
-                    ContactMethod.PHONE, "differentPassword", "0.00");
+                    Customer.ContactMethod.PHONE, "differentPassword", "0.00");
             store.register(phone, new BigDecimal("500.00"));
             expectIllegalArgument(() -> register(store, account("duplicate-phone", "Another", "Person",
-                    null, "+639123456789", ContactMethod.PHONE, "other", "0.00")));
+                    null, "+639123456789", Customer.ContactMethod.PHONE, "other", "0.00")));
 
             AccountStore reloaded = new AccountStore(directory);
             var loaded = reloaded.loadAccounts();
@@ -60,7 +59,7 @@ public final class RegistrationWalletTest {
     }
 
     private static AccountStore.Account account(String id, String first, String last, String email, String phone,
-                                                 ContactMethod method, String password, String balance) {
+                                                 Customer.ContactMethod method, String password, String balance) {
         return new AccountStore.Account(id, first, last, LocalDate.now().minusYears(21).toString(), email,
                 phone, method, password, new BigDecimal(balance));
     }

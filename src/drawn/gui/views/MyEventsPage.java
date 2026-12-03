@@ -1,12 +1,10 @@
 package drawn.gui.views;
 
-import drawn.model.event.BookingStatus;
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
-import drawn.model.event.ExtensionRequestStatus;
 import drawn.model.event.VenueExtensionRequest;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.ticket.TicketType;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -58,7 +56,7 @@ final class MyEventsPage {
         summaries.getChildren().setAll(
                 summaryCard("Total Events", String.valueOf(events.size()), "fi fi-rr-calendar"),
                 summaryCard("Published Events", String.valueOf(events.stream()
-                        .filter(event -> event.approvalStatus() == EventApprovalStatus.PUBLISHED && !isEnded(event)).count()), "fi fi-tr-ticket"),
+                        .filter(event -> event.approvalStatus() == Event.ApprovalStatus.PUBLISHED && !isEnded(event)).count()), "fi fi-tr-ticket"),
                 summaryCard("Ready to Organize", String.valueOf(ready.size()), "fi fi-rr-marker"));
 
         FlowPane eventCards = new FlowPane(16, 16);
@@ -137,8 +135,8 @@ final class MyEventsPage {
         VBox management = Ui.card(Ui.section("Management"), status,
                 Ui.details("Expected attendance", String.valueOf(event.expectedAttendance()),
                         "Event status", CustomerText.eventStatus(event)));
-        if (event.visibility() == drawn.model.event.EventVisibility.PRIVATE
-                || event.purpose() == drawn.model.event.EventPurpose.SOCIAL_GATHERING) {
+        if (event.visibility() == drawn.model.event.Event.Visibility.PRIVATE
+                || event.purpose() == drawn.model.event.Event.Purpose.SOCIAL_GATHERING) {
             try {
                 management.getChildren().add(Ui.muted("RSVPs: "
                         + shell.services().workflow().eventRSVPCount(event.id())));
@@ -147,6 +145,16 @@ final class MyEventsPage {
             }
         }
         List<Node> actions = new java.util.ArrayList<>();
+        if (event.approvalStatus() == Event.ApprovalStatus.PENDING) {
+            Button publish = Ui.primary("Publish Event", () -> {
+                try {
+                    shell.services().events().publish(shell.session().customer(), event.id());
+                    shell.showPage(MainShell.MY_EVENTS);
+                } catch (Exception ex) { Ui.error("Event could not be published", Ui.message(ex)); }
+            });
+            publish.setId("publish-legacy-event");
+            actions.add(publish);
+        }
         if (canEdit(event)) {
             Button edit = Ui.secondary("Edit Event", () -> new EditEventDialog(shell.services(), shell.session(), event,
                     () -> shell.showPage(MainShell.MY_EVENTS)).show());
@@ -197,9 +205,9 @@ final class MyEventsPage {
 
     private List<VenueReservation> readyReservations() throws Exception {
         return shell.services().reservationService().forCustomer(shell.session().customer()).stream()
-                .filter(reservation -> (reservation.status() == BookingStatus.APPROVED
-                        || reservation.status() == BookingStatus.CONFIRMED)
-                        && reservation.paymentStatus() == PaymentStatus.PAID
+                .filter(reservation -> (reservation.status() == VenueReservation.BookingStatus.APPROVED
+                        || reservation.status() == VenueReservation.BookingStatus.CONFIRMED)
+                        && reservation.paymentStatus() == PaymentTransaction.Status.PAID
                         && reservation.eventId().isBlank())
                 .sorted(Comparator.comparing(VenueReservation::date).thenComparing(VenueReservation::startTime)).toList();
     }
@@ -268,7 +276,7 @@ final class MyEventsPage {
     private VBox ticketInfo(Event event) {
         VBox card = Ui.card(Ui.section("Ticket categories"));
         card.setId("event-ticket-categories");
-        if (event.purpose() != drawn.model.event.EventPurpose.TICKETED_EVENT) {
+        if (event.purpose() != drawn.model.event.Event.Purpose.TICKETED_EVENT) {
             card.getChildren().add(Ui.muted("This event does not use ticket categories."));
             return card;
         }
@@ -304,7 +312,7 @@ final class MyEventsPage {
                 "Estimated added fee", Ui.php(request.additionalCost()), "Status", state),
                 Ui.muted("Extension payment is not configured. Approval updates the schedule without charging the wallet."));
         if (!request.decisionReason().isBlank()) summary.getChildren().add(Ui.muted("Reason: " + request.decisionReason()));
-        if (request.status() == ExtensionRequestStatus.PENDING)
+        if (request.status() == VenueExtensionRequest.Status.PENDING)
             summary.getChildren().add(Ui.muted("The request is awaiting administrator review."));
         return summary;
     }
@@ -375,7 +383,7 @@ final class MyEventsPage {
     private static boolean matchesFilter(Event event, String filter) {
         if (filter == null || filter.equals("All Events")) return true;
         if (filter.equals("Cancelled"))
-            return event.approvalStatus() == EventApprovalStatus.CANCELLED || isEnded(event);
+            return event.approvalStatus() == Event.ApprovalStatus.CANCELLED || isEnded(event);
         if (isEnded(event)) return false;
         return CustomerText.eventStatus(event).equalsIgnoreCase(filter);
     }
@@ -393,19 +401,19 @@ final class MyEventsPage {
     }
 
     private static boolean canEdit(Event event) {
-        return event.approvalStatus() == EventApprovalStatus.PUBLISHED && !isEnded(event);
+        return event.approvalStatus() == Event.ApprovalStatus.PUBLISHED && !isEnded(event);
     }
 
     private static boolean canCancel(Event event) {
-        EventApprovalStatus status = event.approvalStatus();
-        boolean supported = status == EventApprovalStatus.PENDING || status == EventApprovalStatus.REJECTED
-                || status == EventApprovalStatus.APPROVED || status == EventApprovalStatus.PUBLISHED
-                || status == EventApprovalStatus.CANCELLATION_PENDING;
+        Event.ApprovalStatus status = event.approvalStatus();
+        boolean supported = status == Event.ApprovalStatus.PENDING || status == Event.ApprovalStatus.REJECTED
+                || status == Event.ApprovalStatus.APPROVED || status == Event.ApprovalStatus.PUBLISHED
+                || status == Event.ApprovalStatus.CANCELLATION_PENDING;
         return supported && event.date().isAfter(LocalDate.now()) && !isEnded(event);
     }
 
     private static boolean canRequestExtension(Event event) {
-        return event.approvalStatus() == EventApprovalStatus.PUBLISHED && !isEnded(event)
+        return event.approvalStatus() == Event.ApprovalStatus.PUBLISHED && !isEnded(event)
                 && event.date().atTime(event.startTime()).isAfter(LocalDateTime.now());
     }
 
@@ -421,7 +429,7 @@ final class MyEventsPage {
         return badge;
     }
 
-    private static String statusStyle(EventApprovalStatus status) {
+    private static String statusStyle(Event.ApprovalStatus status) {
         return switch (status) {
             case PUBLISHED, APPROVED -> "status-approved";
             case PENDING, CANCELLATION_PENDING, DRAFT -> "status-pending";

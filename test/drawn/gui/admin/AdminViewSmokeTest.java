@@ -1,15 +1,17 @@
 package drawn.gui.admin;
 
+import drawn.model.user.Customer;
+
+import drawn.model.payment.PaymentTransaction;
+
+import drawn.model.event.VenueReservation;
+
+import drawn.model.event.Event;
+
 import drawn.gui.AppServices;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.EventDraft;
-import drawn.model.event.EventPurpose;
-import drawn.model.event.EventType;
-import drawn.model.event.EventVisibility;
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
-import drawn.model.event.VenueType;
-import drawn.model.user.ContactMethod;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -62,29 +64,29 @@ public final class AdminViewSmokeTest {
     private static void run() throws Exception {
         AppServices services = new AppServices(Files.createTempDirectory("drawn-admin-gui-"));
         var owner = services.customerAccess().register("Jamie", "Organizer", LocalDate.now().minusYears(30),
-                ContactMethod.EMAIL, "owner@example.test", "pass", new BigDecimal("100000.00"));
-        Venue venue = VenueCatalog.all().stream().filter(v -> v.type() == VenueType.BOTH).findFirst().orElseThrow();
+                Customer.ContactMethod.EMAIL, "owner@example.test", "pass", new BigDecimal("100000.00"));
+        Venue venue = VenueCatalog.all().stream().filter(v -> v.type() == Venue.Type.BOTH).findFirst().orElseThrow();
         LocalDate date = LocalDate.now().plusDays(45);
         services.venueWorkflow().requestAndPay(owner.customer(), owner.account(), venue, date,
-                LocalTime.of(9, 0), LocalTime.of(11, 0), ReservationPricing.HOURLY);
+                LocalTime.of(9, 0), LocalTime.of(11, 0), VenueReservation.Pricing.HOURLY);
         services.venueWorkflow().requestAndPay(owner.customer(), owner.account(), venue, date,
-                LocalTime.of(14, 0), LocalTime.of(16, 0), ReservationPricing.HOURLY);
+                LocalTime.of(14, 0), LocalTime.of(16, 0), VenueReservation.Pricing.HOURLY);
         LocalDate extensionDate = date.plusDays(2);
         var extensionBooking = services.venueWorkflow().requestAndPay(owner.customer(), owner.account(), venue,
-                extensionDate, LocalTime.of(9, 0), LocalTime.of(11, 0), ReservationPricing.HOURLY);
+                extensionDate, LocalTime.of(9, 0), LocalTime.of(11, 0), VenueReservation.Pricing.HOURLY);
         services.reservations().approve(extensionBooking.id());
         var extensionEvent = services.eventCreationService().create(owner.customer(),
                 new EventDraft("Extension review event", "A persisted event for the admin review screen.",
-                        EventType.OTHER, EventPurpose.SOCIAL_GATHERING, EventVisibility.PUBLIC, extensionDate,
+                        Event.Type.OTHER, Event.Purpose.SOCIAL_GATHERING, Event.Visibility.PUBLIC, extensionDate,
                         LocalTime.of(9, 0), LocalTime.of(11, 0), 20, venue, null), extensionBooking.id(), "");
         services.venueExtensions().request(owner.customer(), extensionEvent.id(), LocalTime.of(12, 0));
         LocalDate pendingDate = extensionDate.plusDays(2);
         var pendingBooking = services.venueWorkflow().requestAndPay(owner.customer(), owner.account(), venue,
-                pendingDate, LocalTime.of(9, 0), LocalTime.of(11, 0), ReservationPricing.HOURLY);
+                pendingDate, LocalTime.of(9, 0), LocalTime.of(11, 0), VenueReservation.Pricing.HOURLY);
         services.reservations().approve(pendingBooking.id());
         var pendingDraft = services.events().saveDraftForReservation(owner.customer(),
                 new EventDraft("Pending event review", "A pending customer submission for admin review.",
-                        EventType.OTHER, EventPurpose.SOCIAL_GATHERING, EventVisibility.PUBLIC, pendingDate,
+                        Event.Type.OTHER, Event.Purpose.SOCIAL_GATHERING, Event.Visibility.PUBLIC, pendingDate,
                         LocalTime.of(9, 0), LocalTime.of(11, 0), 20, venue, null), pendingBooking.id());
         services.reservations().attachEvent(owner.customer(), pendingBooking.id(), pendingDraft.id());
         var pendingEvent = services.events().submitDraft(owner.customer(), pendingDraft.id());
@@ -134,30 +136,30 @@ public final class AdminViewSmokeTest {
                 (TableView<drawn.model.event.Event>) table("admin-all-events-table");
         expect(allEvents.getItems().stream().anyMatch(e -> e.id().equals(extensionEvent.id())),
                 "persisted published event listed");
-        allEvents.getSelectionModel().select(allEvents.getItems().stream()
-                .filter(e -> e.id().equals(extensionEvent.id())).findFirst().orElseThrow());
-        expect(node("admin-approve-listed-event").isDisabled(), "already published events cannot be reviewed again");
-        allEvents.getSelectionModel().select(allEvents.getItems().stream()
-                .filter(e -> e.id().equals(pendingEvent.id())).findFirst().orElseThrow());
-        expect(!node("admin-approve-listed-event").isDisabled(), "pending persisted events can be reviewed");
-        fire("admin-approve-listed-event");
+        expect(scene.getRoot().lookup("#admin-approve-listed-event") == null, "Events overview has no review actions");
+        expect(((TabPane) node("admin-tabs")).getTabs().stream().noneMatch(t ->
+                t.getText().equals("Event Approvals") || t.getText().equals("Unfinished Operations")),
+                "event approval and unfinished operations tabs are removed");
         expect(services.events().allEvents().stream().filter(e -> e.id().equals(pendingEvent.id()))
-                .findFirst().orElseThrow().approvalStatus().name().equals("APPROVED"), "pending event approval persisted");
+                .findFirst().orElseThrow().approvalStatus().name().equals("PENDING"), "legacy pending event remains persisted for organizer action");
+        services.events().publish(owner.customer(), pendingEvent.id());
+        expect(services.events().allEvents().stream().filter(e -> e.id().equals(pendingEvent.id()))
+                .findFirst().orElseThrow().approvalStatus().name().equals("PUBLISHED"), "organizer publishes legacy pending event through normal workflow");
         expect(scene.getRoot().lookup("#admin-add-event") == null, "session-only admin Add Event control removed");
 
         openTab("admin-tab-transactions");
         expect(table("admin-transactions").getItems().size() >= 4, "payments and refund listed");
         TextField customerFilter = (TextField) node("admin-transaction-customer-id");
         customerFilter.setText(owner.account().getId());
-        @SuppressWarnings("unchecked") javafx.scene.control.ComboBox<drawn.model.payment.PaymentPurpose> purpose =
-                (javafx.scene.control.ComboBox<drawn.model.payment.PaymentPurpose>) node("admin-transaction-purpose");
-        purpose.setValue(drawn.model.payment.PaymentPurpose.VENUE_BOOKING);
+        @SuppressWarnings("unchecked") javafx.scene.control.ComboBox<drawn.model.payment.PaymentTransaction.Purpose> purpose =
+                (javafx.scene.control.ComboBox<drawn.model.payment.PaymentTransaction.Purpose>) node("admin-transaction-purpose");
+        purpose.setValue(drawn.model.payment.PaymentTransaction.Purpose.VENUE_BOOKING);
         fire("admin-transaction-apply");
         expect(!table("admin-transactions").getItems().isEmpty(), "transaction filters return matching rows");
         @SuppressWarnings("unchecked") TableView<drawn.service.admin.AdminDashboardService.TransactionRow> transactions =
                 (TableView<drawn.service.admin.AdminDashboardService.TransactionRow>) table("admin-transactions");
         expect(transactions.getItems().stream().allMatch(row ->
-                row.customerId().equals(owner.account().getId()) && row.purpose() == drawn.model.payment.PaymentPurpose.VENUE_BOOKING),
+                row.customerId().equals(owner.account().getId()) && row.purpose() == drawn.model.payment.PaymentTransaction.Purpose.VENUE_BOOKING),
                 "transaction customer and purpose filters applied");
         customerFilter.setText("missing-customer");
         fire("admin-transaction-apply");
@@ -169,7 +171,7 @@ public final class AdminViewSmokeTest {
         expect(((Label) node("admin-revenue-refunds")).getText().startsWith("PHP "), "refund total shown");
         shot("03-revenue");
         openTab("admin-tab-decisions");
-        expect(table("admin-decisions").getItems().size() == 4, "venue, extension, and event decisions recorded");
+        expect(table("admin-decisions").getItems().size() == 3, "venue and extension decisions recorded without event approval");
         shot("05-decisions");
         openTab("admin-tab-ticket-purchases");
         expect(table("admin-ticket-purchases").getItems().isEmpty(), "ticket table starts empty");
@@ -178,9 +180,7 @@ public final class AdminViewSmokeTest {
         expect(table("admin-ticket-purchases").getItems().isEmpty(), "ticket filters show an empty result");
         fire("admin-ticket-clear");
         expect(table("admin-ticket-purchases").getItems().isEmpty(), "clearing ticket filters restores all rows");
-        openTab("admin-tab-event-approvals");
-        openTab("admin-tab-unfinished-operations");
-        expect(table("admin-unfinished").getItems().isEmpty(), "no unfinished operations");
+        expect(((TabPane) node("admin-tabs")).getTabs().size() == 8, "remaining overview and finance/admin tabs are present");
 
         openTab("admin-tab-venues");
         int venueCount = table("admin-venues-table").getItems().size();

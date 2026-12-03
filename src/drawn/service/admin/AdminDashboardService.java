@@ -1,18 +1,15 @@
 package drawn.service.admin;
 
 import drawn.model.event.Event;
-import drawn.model.event.ExtensionRequestStatus;
 import drawn.model.event.VenueExtensionRequest;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentPurpose;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.payment.PaymentTransaction;
 import drawn.model.ticket.TicketPurchaseStatus;
 import drawn.model.ticket.TicketType;
 import drawn.service.event.EventService;
 import drawn.service.event.ReservationService;
 import drawn.service.event.VenueExtensionService;
-import drawn.service.payment.CommissionPolicy;
+import drawn.service.payment.OrganizerEarningsService.CommissionPolicy;
 import drawn.storage.AccountStore;
 import drawn.storage.EventRepository;
 import drawn.storage.PaymentRepository;
@@ -48,7 +45,6 @@ public final class AdminDashboardService {
     private final TransactionJournal journal;
     private final CommissionPolicy commission;
     private final AdminAuditLog audit;
-    private final EventService eventService;
     private final VenueExtensionService extensions;
 
     public AdminDashboardService(ReservationService reservations, EventRepository events, TicketRepository tickets,
@@ -57,7 +53,7 @@ public final class AdminDashboardService {
                                  VenueExtensionService extensions) {
         this.reservations = reservations; this.events = events; this.tickets = tickets;
         this.payments = payments; this.accounts = accounts; this.journal = journal;
-        this.commission = commission; this.audit = audit; this.eventService = eventService;
+        this.commission = commission; this.audit = audit;
         this.extensions = extensions;
     }
 
@@ -66,7 +62,7 @@ public final class AdminDashboardService {
     /** A venue request awaiting an admin decision, with the customer and event it belongs to. */
     public record PendingApproval(String reservationId, String customerId, String customerName, String venueName,
                                   java.time.LocalDate date, java.time.LocalTime startTime, java.time.LocalTime endTime,
-                                  BigDecimal cost, PaymentStatus paymentStatus, String eventId, String eventName) { }
+                                  BigDecimal cost, PaymentTransaction.Status paymentStatus, String eventId, String eventName) { }
 
     public record TicketRow(String purchaseId, String eventId, String eventName, String ticketType, String customerId,
                             String customerName, int quantity, BigDecimal amount, TicketPurchaseStatus status,
@@ -79,15 +75,12 @@ public final class AdminDashboardService {
      */
     public record TransactionRow(String source, String id, String customerId, String customerName, String description,
                                  BigDecimal amount, String status, LocalDateTime timestamp,
-                                 String referenceId, PaymentPurpose purpose, String related) { }
-
-    public record PendingEvent(String eventId, String name, String organizerId, String organizerName,
-                               java.time.LocalDate date, String venueName) { }
+                                 String referenceId, PaymentTransaction.Purpose purpose, String related) { }
 
     public record PendingExtension(String requestId, String reservationId, String eventName, String customerName, String venueName,
                                    java.time.LocalDate date, java.time.LocalTime startTime,
                                    java.time.LocalTime currentEndTime, java.time.LocalTime requestedEndTime,
-                                   BigDecimal estimatedAdditionalCost, ExtensionRequestStatus status) { }
+                                   BigDecimal estimatedAdditionalCost, VenueExtensionRequest.Status status) { }
 
     public record RevenueSummary(BigDecimal venueRevenue, BigDecimal ticketGross, BigDecimal platformCommission,
                                  BigDecimal refunds) { }
@@ -101,7 +94,7 @@ public final class AdminDashboardService {
         public static final TicketFilter ALL = new TicketFilter(null, null, null, null, null);
     }
 
-    public record TransactionFilter(String customerId, PaymentPurpose purpose, LocalDateTime from, LocalDateTime to) {
+    public record TransactionFilter(String customerId, PaymentTransaction.Purpose purpose, LocalDateTime from, LocalDateTime to) {
         public static final TransactionFilter ALL = new TransactionFilter(null, null, null, null);
     }
 
@@ -126,9 +119,23 @@ public final class AdminDashboardService {
         return approved;
     }
 
+    public VenueReservation approve(AdminService.Profile admin, String reservationId) throws IOException {
+        if (!AdminService.isVerifiedProfile(admin)) throw new SecurityException("A verified admin profile is required.");
+        VenueReservation approved = reservations.approve(reservationId);
+        recordDecision(admin, "APPROVE_RESERVATION", reservationId, "Approved by " + admin.name() + " · " + approved.venueName() + " " + approved.date(), "");
+        return approved;
+    }
+
     public VenueReservation decline(String adminId, String reservationId, String reason) throws IOException {
         VenueReservation declined = reservations.decline(reservationId, reason);
         audit.record(adminId, "DECLINE_RESERVATION", reservationId, reason);
+        return declined;
+    }
+
+    public VenueReservation decline(AdminService.Profile admin, String reservationId, String reason) throws IOException {
+        if (!AdminService.isVerifiedProfile(admin)) throw new SecurityException("A verified admin profile is required.");
+        VenueReservation declined = reservations.decline(reservationId, reason);
+        recordDecision(admin, "DECLINE_RESERVATION", reservationId, "Declined by " + admin.name(), reason);
         return declined;
     }
 
@@ -158,10 +165,30 @@ public final class AdminDashboardService {
         return approved;
     }
 
+    public VenueExtensionRequest approveExtension(AdminService.Profile admin, String requestId) throws IOException {
+        if (!AdminService.isVerifiedProfile(admin)) throw new SecurityException("A verified admin profile is required.");
+        VenueExtensionRequest approved = extensions.approve(requestId);
+        recordDecision(admin, "APPROVE_EXTENSION", requestId, "Approved by " + admin.name() + " · " + approved.eventId()
+                + " through " + approved.requestedEndTime() + "; no extension payment collected", "");
+        return approved;
+    }
+
     public VenueExtensionRequest declineExtension(String adminId, String requestId, String reason) throws IOException {
         VenueExtensionRequest declined = extensions.decline(requestId, reason);
         audit.record(adminId, "DECLINE_EXTENSION", requestId, reason);
         return declined;
+    }
+
+    public VenueExtensionRequest declineExtension(AdminService.Profile admin, String requestId, String reason) throws IOException {
+        if (!AdminService.isVerifiedProfile(admin)) throw new SecurityException("A verified admin profile is required.");
+        VenueExtensionRequest declined = extensions.decline(requestId, reason);
+        recordDecision(admin, "DECLINE_EXTENSION", requestId, "Declined by " + admin.name(), reason);
+        return declined;
+    }
+
+    private void recordDecision(AdminService.Profile admin, String action, String targetId, String detail, String reason) throws IOException {
+        audit.record(admin.name(), action, targetId, detail, admin.id(),
+                action.startsWith("APPROVE") ? "APPROVED" : "DECLINED", reason);
     }
 
     // ---------------------------------------------------------------- tickets
@@ -274,14 +301,14 @@ public final class AdminDashboardService {
         Set<String> refunded = new HashSet<>();
         BigDecimal refunds = BigDecimal.ZERO;
         for (PaymentTransaction tx : all) {
-            if (tx.status() == PaymentStatus.REFUNDED) { refunded.add(tx.purpose() + ":" + tx.referenceId()); refunds = refunds.add(tx.amount()); }
+            if (tx.status() == PaymentTransaction.Status.REFUNDED) { refunded.add(tx.purpose() + ":" + tx.referenceId()); refunds = refunds.add(tx.amount()); }
         }
         BigDecimal venue = BigDecimal.ZERO, ticket = BigDecimal.ZERO;
         for (PaymentTransaction tx : all) {
-            boolean counts = tx.status() == PaymentStatus.PAID || tx.status() == PaymentStatus.VERIFIED;
+            boolean counts = tx.status() == PaymentTransaction.Status.PAID || tx.status() == PaymentTransaction.Status.VERIFIED;
             if (!counts || refunded.contains(tx.purpose() + ":" + tx.referenceId())) continue;
-            if (tx.purpose() == PaymentPurpose.VENUE_BOOKING) venue = venue.add(tx.amount());
-            else if (tx.purpose() == PaymentPurpose.TICKET_RESERVATION) ticket = ticket.add(tx.amount());
+            if (tx.purpose() == PaymentTransaction.Purpose.VENUE_BOOKING) venue = venue.add(tx.amount());
+            else if (tx.purpose() == PaymentTransaction.Purpose.TICKET_RESERVATION) ticket = ticket.add(tx.amount());
         }
         BigDecimal fee = ticket.multiply(commission.percent()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
         return new RevenueSummary(venue.setScale(2), ticket.setScale(2), fee, refunds.setScale(2));
@@ -292,23 +319,6 @@ public final class AdminDashboardService {
         return journal.unfinished();
     }
 
-    // ---------------------------------------------------------------- event approval
-
-    /** Customer-submitted events waiting for review (EventService's PENDING status), separate from venue approval. */
-    public List<PendingEvent> pendingEvents() throws IOException {
-        Map<String, String> names = customerNames();
-        List<PendingEvent> result = new ArrayList<>();
-        for (Event e : eventService.pendingReview())
-            result.add(new PendingEvent(e.id(), e.name(), e.organizerId(), names.getOrDefault(e.organizerId(), e.organizerId()),
-                    e.date(), e.venue().name()));
-        return result;
-    }
-
-    public void reviewEvent(String adminId, String eventId, boolean approve) throws IOException {
-        eventService.review(eventId, approve);
-        audit.record(adminId, approve ? "APPROVE_EVENT" : "REJECT_EVENT", eventId, "");
-    }
-
     /** Recorded admin decisions, newest first. */
     public List<AdminAuditLog.Decision> decisions() throws IOException {
         return audit.decisions();
@@ -316,7 +326,7 @@ public final class AdminDashboardService {
 
     // ---------------------------------------------------------------- helpers
 
-    private record WalletLink(PaymentPurpose purpose, PaymentStatus status, String referenceId) { }
+    private record WalletLink(PaymentTransaction.Purpose purpose, PaymentTransaction.Status status, String referenceId) { }
 
     /** Wallet type prefixes written by PaymentService, EventPublishingService and EventCancellationService. */
     private static final String[][] WALLET_LINKS = {
@@ -336,12 +346,12 @@ public final class AdminDashboardService {
             // A venue edit's wallet reference is its journal operation id; the journal names the reservation.
             if (link[0].contains("venue-edit")) reference = editedReservation.get(reference);
             return reference == null ? null
-                    : new WalletLink(PaymentPurpose.valueOf(link[1]), PaymentStatus.valueOf(link[2]), reference);
+                    : new WalletLink(PaymentTransaction.Purpose.valueOf(link[1]), PaymentTransaction.Status.valueOf(link[2]), reference);
         }
         return null;
     }
 
-    private static String linkKey(String customerId, PaymentPurpose purpose, PaymentStatus status, String referenceId,
+    private static String linkKey(String customerId, PaymentTransaction.Purpose purpose, PaymentTransaction.Status status, String referenceId,
                                   BigDecimal amount) {
         return customerId + "|" + purpose + "|" + status + "|" + referenceId + "|" + amount.stripTrailingZeros().toPlainString();
     }

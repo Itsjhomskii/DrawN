@@ -1,10 +1,11 @@
 package drawn.service.event;
 
-import drawn.model.event.BookingStatus;
+import drawn.model.payment.PaymentTransaction;
+
+import drawn.model.event.Venue;
+
 import drawn.model.event.Event;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.user.Customer;
 import drawn.storage.EventRepository;
 import drawn.storage.ReservationRepository;
@@ -38,7 +39,7 @@ public final class ReservationService {
         this.clock = Objects.requireNonNull(clock); this.paymentService = paymentService;
     }
 
-    public synchronized VenueReservation request(Customer customer, Event event, ReservationPricing pricing) throws IOException {
+    public synchronized VenueReservation request(Customer customer, Event event, VenueReservation.Pricing pricing) throws IOException {
         Objects.requireNonNull(customer); Objects.requireNonNull(event); Objects.requireNonNull(pricing);
         if (!event.organizerId().equals(customer.getId())) throw new IllegalArgumentException("Event does not belong to this customer.");
         if (reservations.findAll().stream().anyMatch(existing -> existing.eventId().equals(event.id())))
@@ -50,24 +51,24 @@ public final class ReservationService {
         BigDecimal cost = price(event, pricing);
         VenueReservation booking = new VenueReservation(UUID.randomUUID().toString(), event.id(), customer.getId(),
                 event.venue().name(), event.date(), event.startTime(), event.endTime(), pricing, cost,
-                BookingStatus.PENDING, PaymentStatus.UNPAID, "");
+                VenueReservation.BookingStatus.PENDING, PaymentTransaction.Status.UNPAID, "");
         reservations.save(booking);
         return booking;
     }
 
     public synchronized VenueReservation request(Customer customer, drawn.model.event.Venue venue, LocalDate date,
-                                    LocalTime start, LocalTime end, ReservationPricing pricing) throws IOException {
+                                    LocalTime start, LocalTime end, VenueReservation.Pricing pricing) throws IOException {
         Objects.requireNonNull(customer); Objects.requireNonNull(venue); Objects.requireNonNull(date);
         if (date.isBefore(LocalDate.now(clock))) throw new IllegalArgumentException("Reservation date cannot be in the past.");
         validatePricing(start, end, pricing);
         ensureScheduleAvailable(venue.name(), date, start, end, null);
         Event pricingEvent = new Event("reservation-quote", customer.getId(), "Venue reservation", "Reservation quote",
-                drawn.model.event.EventType.CONFERENCE,
-                venue.type() == drawn.model.event.VenueType.COMMERCIAL ? drawn.model.event.EventPurpose.TICKETED_EVENT : drawn.model.event.EventPurpose.SOCIAL_GATHERING,
-                drawn.model.event.EventVisibility.PRIVATE, date, start, end, 1, venue,
-                drawn.model.event.EventApprovalStatus.DRAFT, java.time.LocalDateTime.now(clock), List.of());
+                drawn.model.event.Event.Type.CONFERENCE,
+                venue.type() == drawn.model.event.Venue.Type.COMMERCIAL ? drawn.model.event.Event.Purpose.TICKETED_EVENT : drawn.model.event.Event.Purpose.SOCIAL_GATHERING,
+                drawn.model.event.Event.Visibility.PRIVATE, date, start, end, 1, venue,
+                drawn.model.event.Event.ApprovalStatus.DRAFT, java.time.LocalDateTime.now(clock), List.of());
         VenueReservation booking = new VenueReservation(UUID.randomUUID().toString(), "", customer.getId(), venue.name(),
-                date, start, end, pricing, price(pricingEvent, pricing), BookingStatus.PENDING, PaymentStatus.UNPAID, "");
+                date, start, end, pricing, price(pricingEvent, pricing), VenueReservation.BookingStatus.PENDING, PaymentTransaction.Status.UNPAID, "");
         reservations.save(booking);
         return booking;
     }
@@ -77,21 +78,21 @@ public final class ReservationService {
     }
     public List<VenueReservation> all() throws IOException { return reservations.findAll(); }
     public List<VenueReservation> pendingRequests() throws IOException {
-        return reservations.findAll().stream().filter(r -> r.status() == BookingStatus.PENDING).toList();
+        return reservations.findAll().stream().filter(r -> r.status() == VenueReservation.BookingStatus.PENDING).toList();
     }
     public VenueReservation find(String id) throws IOException { return reservations.findById(id); }
     /** Updates an already-approved paid booking after an extension decision; no extra payment is collected. */
     public synchronized VenueReservation extendApprovedReservation(String reservationId, LocalTime newEndTime)
             throws IOException {
         VenueReservation current = reservations.findById(reservationId);
-        if (current.status() != BookingStatus.APPROVED && current.status() != BookingStatus.CONFIRMED
-                && current.status() != BookingStatus.RESERVED)
+        if (current.status() != VenueReservation.BookingStatus.APPROVED && current.status() != VenueReservation.BookingStatus.CONFIRMED
+                && current.status() != VenueReservation.BookingStatus.RESERVED)
             throw new IllegalArgumentException("Only an approved reservation can be extended.");
-        if (current.paymentStatus() != PaymentStatus.PAID && current.paymentStatus() != PaymentStatus.VERIFIED)
+        if (current.paymentStatus() != PaymentTransaction.Status.PAID && current.paymentStatus() != PaymentTransaction.Status.VERIFIED)
             throw new IllegalArgumentException("The reservation must be fully paid before it can be extended.");
         if (newEndTime == null || !newEndTime.isAfter(current.endTime()))
             throw new IllegalArgumentException("The extension must end later than the current reservation.");
-        validatePricing(current.endTime(), newEndTime, ReservationPricing.HOURLY);
+        validatePricing(current.endTime(), newEndTime, VenueReservation.Pricing.HOURLY);
         ensureScheduleAvailable(current.venueName(), current.date(), current.startTime(), newEndTime, current.id());
         VenueReservation updated = new VenueReservation(current.id(), current.eventId(), current.organizerId(),
                 current.venueName(), current.date(), current.startTime(), newEndTime, current.pricing(), current.cost(),
@@ -114,25 +115,25 @@ public final class ReservationService {
 
     public synchronized VenueReservation approve(String reservationId) throws IOException {
         VenueReservation r = reservations.findById(reservationId);
-        if (r.status() != BookingStatus.PENDING) throw new IllegalArgumentException("Only pending requests can be approved.");
-        if (r.paymentStatus() != PaymentStatus.PAID && r.paymentStatus() != PaymentStatus.VERIFIED)
+        if (r.status() != VenueReservation.BookingStatus.PENDING) throw new IllegalArgumentException("Only pending requests can be approved.");
+        if (r.paymentStatus() != PaymentTransaction.Status.PAID && r.paymentStatus() != PaymentTransaction.Status.VERIFIED)
             throw new IllegalArgumentException("Only fully paid reservation requests can be approved.");
         Event event = r.eventId().isBlank() ? null : eventById(r.eventId());
         ensureScheduleAvailable(r.venueName(), r.date(), r.startTime(), r.endTime(), r.id());
         if (event != null && event.expectedAttendance() > event.venue().capacity()) throw new IllegalArgumentException("Venue capacity exceeded.");
-        VenueReservation updated = r.withStatus(BookingStatus.APPROVED, "");
+        VenueReservation updated = r.withStatus(VenueReservation.BookingStatus.APPROVED, "");
         reservations.update(updated); return updated;
     }
 
     public VenueReservation decline(String reservationId, String reason) throws IOException {
         if (reason == null || reason.isBlank()) throw new IllegalArgumentException("A decline reason is required.");
         VenueReservation r = reservations.findById(reservationId);
-        if (r.paymentStatus() == PaymentStatus.PAID) {
+        if (r.paymentStatus() == PaymentTransaction.Status.PAID) {
             if (paymentService == null) throw new IllegalStateException("Use the payment-aware reservation service to decline a paid booking.");
             return paymentService.declineReservation(reservationId, reason);
         }
-        if (r.status() == BookingStatus.DECLINED) throw new IllegalArgumentException("Reservation is already declined.");
-        VenueReservation updated = r.withStatus(BookingStatus.DECLINED, reason);
+        if (r.status() == VenueReservation.BookingStatus.DECLINED) throw new IllegalArgumentException("Reservation is already declined.");
+        VenueReservation updated = r.withStatus(VenueReservation.BookingStatus.DECLINED, reason);
         reservations.update(updated); return updated;
     }
 
@@ -140,15 +141,15 @@ public final class ReservationService {
         return events.findAll().stream().filter(e -> e.id().equals(id)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Linked event not found."));
     }
-    public static BigDecimal price(Event event, ReservationPricing pricing) {
+    public static BigDecimal price(Event event, VenueReservation.Pricing pricing) {
         return price(event.venue(), event.startTime(), event.endTime(), pricing);
     }
     public static BigDecimal price(drawn.model.event.Venue venue, LocalTime start, LocalTime end,
-                                   ReservationPricing pricing) {
+                                   VenueReservation.Pricing pricing) {
         Objects.requireNonNull(venue); Objects.requireNonNull(pricing);
         validatePricing(start, end, pricing);
-        if (pricing == ReservationPricing.HALF_DAY_MORNING) return venue.morningRate();
-        if (pricing == ReservationPricing.HALF_DAY_AFTERNOON) return venue.afternoonRate();
+        if (pricing == VenueReservation.Pricing.HALF_DAY_MORNING) return venue.morningRate();
+        if (pricing == VenueReservation.Pricing.HALF_DAY_AFTERNOON) return venue.afternoonRate();
         long minutes = Duration.between(start, end).toMinutes();
         return venue.hourlyRate().multiply(BigDecimal.valueOf(minutes))
                 .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
@@ -178,23 +179,23 @@ public final class ReservationService {
     }
 
     private static boolean blocksSchedule(VenueReservation reservation) {
-        if (reservation.status() == BookingStatus.CANCELLED || reservation.status() == BookingStatus.DECLINED
-                || reservation.status() == BookingStatus.EXPIRED) return false;
-        return reservation.status() == BookingStatus.APPROVED || reservation.status() == BookingStatus.CONFIRMED
-                || reservation.status() == BookingStatus.RESERVED
-                || reservation.paymentStatus() == PaymentStatus.PAID
-                || reservation.paymentStatus() == PaymentStatus.VERIFIED
-                || reservation.paymentStatus() == PaymentStatus.PENDING_VERIFICATION;
+        if (reservation.status() == VenueReservation.BookingStatus.CANCELLED || reservation.status() == VenueReservation.BookingStatus.DECLINED
+                || reservation.status() == VenueReservation.BookingStatus.EXPIRED) return false;
+        return reservation.status() == VenueReservation.BookingStatus.APPROVED || reservation.status() == VenueReservation.BookingStatus.CONFIRMED
+                || reservation.status() == VenueReservation.BookingStatus.RESERVED
+                || reservation.paymentStatus() == PaymentTransaction.Status.PAID
+                || reservation.paymentStatus() == PaymentTransaction.Status.VERIFIED
+                || reservation.paymentStatus() == PaymentTransaction.Status.PENDING_VERIFICATION;
     }
-    public static void validatePricing(LocalTime start, LocalTime end, ReservationPricing pricing) {
+    public static void validatePricing(LocalTime start, LocalTime end, VenueReservation.Pricing pricing) {
         if (!end.isAfter(start)) throw new IllegalArgumentException("End time must be later than start time.");
-        if (pricing == ReservationPricing.HOURLY
+        if (pricing == VenueReservation.Pricing.HOURLY
                 && (start.isBefore(LocalTime.of(6, 0)) || end.isAfter(LocalTime.of(23, 0))))
             throw new IllegalArgumentException("Hourly reservations must fall between 06:00 and 23:00.");
-        if (pricing == ReservationPricing.HALF_DAY_MORNING
+        if (pricing == VenueReservation.Pricing.HALF_DAY_MORNING
                 && (start.isBefore(LocalTime.of(6, 0)) || end.isAfter(LocalTime.NOON)))
             throw new IllegalArgumentException("Morning half-day reservations must fall between 06:00 and 12:00.");
-        if (pricing == ReservationPricing.HALF_DAY_AFTERNOON
+        if (pricing == VenueReservation.Pricing.HALF_DAY_AFTERNOON
                 && (start.isBefore(LocalTime.NOON) || end.isAfter(LocalTime.of(18, 0))))
             throw new IllegalArgumentException("Afternoon half-day reservations must fall between 12:00 and 18:00.");
     }

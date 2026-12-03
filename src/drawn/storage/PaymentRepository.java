@@ -1,7 +1,5 @@
 package drawn.storage;
 
-import drawn.model.payment.PaymentPurpose;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.payment.PaymentTransaction;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -48,8 +46,8 @@ public final class PaymentRepository {
             try { f=parse(rows.get(i)); } catch(IOException ex){if(i==rows.size()-1)continue;throw ex;}
             if (f.size() != 7) { if(i==rows.size()-1)continue; throw new IOException("Invalid payment transaction record."); }
             if (!f.get(1).equals(customerId)) continue;
-            try { result.add(new PaymentTransaction(f.get(0), f.get(1), f.get(2), PaymentPurpose.valueOf(f.get(3)),
-                    new BigDecimal(f.get(4)), PaymentStatus.valueOf(f.get(5)), LocalDateTime.parse(f.get(6)))); }
+            try { result.add(new PaymentTransaction(f.get(0), f.get(1), f.get(2), PaymentTransaction.Purpose.valueOf(f.get(3)),
+                    new BigDecimal(f.get(4)), PaymentTransaction.Status.valueOf(f.get(5)), LocalDateTime.parse(f.get(6)))); }
             catch (RuntimeException ex) { if(i==rows.size()-1)continue; throw new IOException("Invalid payment transaction record.", ex); }
         }
         return List.copyOf(result);
@@ -62,8 +60,8 @@ public final class PaymentRepository {
             List<String> f;
             try { f=parse(rows.get(i)); } catch(IOException ex){if(i==rows.size()-1)continue;throw ex;}
             if (f.size() != 7) { if(i==rows.size()-1)continue; throw new IOException("Invalid payment transaction record."); }
-            try { result.add(new PaymentTransaction(f.get(0), f.get(1), f.get(2), PaymentPurpose.valueOf(f.get(3)),
-                    new BigDecimal(f.get(4)), PaymentStatus.valueOf(f.get(5)), LocalDateTime.parse(f.get(6)))); }
+            try { result.add(new PaymentTransaction(f.get(0), f.get(1), f.get(2), PaymentTransaction.Purpose.valueOf(f.get(3)),
+                    new BigDecimal(f.get(4)), PaymentTransaction.Status.valueOf(f.get(5)), LocalDateTime.parse(f.get(6)))); }
             catch (RuntimeException ex) { if(i==rows.size()-1)continue; throw new IOException("Invalid payment transaction record.", ex); }
         }
         return List.copyOf(result);
@@ -71,8 +69,8 @@ public final class PaymentRepository {
     public synchronized boolean hasTransaction(String id) throws IOException {
         return findAll().stream().anyMatch(tx -> tx.id().equals(id));
     }
-    public synchronized boolean hasTransaction(String customerId, String referenceId, PaymentPurpose purpose,
-                                               PaymentStatus status) throws IOException {
+    public synchronized boolean hasTransaction(String customerId, String referenceId, PaymentTransaction.Purpose purpose,
+                                               PaymentTransaction.Status status) throws IOException {
         return findAll().stream().anyMatch(tx -> tx.customerId().equals(customerId)
                 && tx.referenceId().equals(referenceId) && tx.purpose() == purpose && tx.status() == status);
     }
@@ -84,7 +82,7 @@ public final class PaymentRepository {
     }
     private static void validate(List<String> f) {
         if(f.size()!=7)throw new IllegalArgumentException("Invalid payment transaction record.");
-        PaymentPurpose.valueOf(f.get(3));new BigDecimal(f.get(4));PaymentStatus.valueOf(f.get(5));LocalDateTime.parse(f.get(6));
+        PaymentTransaction.Purpose.valueOf(f.get(3));new BigDecimal(f.get(4));PaymentTransaction.Status.valueOf(f.get(5));LocalDateTime.parse(f.get(6));
     }
     private static String csv(String... f) { return java.util.Arrays.stream(f).map(v -> "\"" + v.replace("\"", "\"\"") + "\"").collect(Collectors.joining(",")); }
     private static List<String> parse(String s) throws IOException {

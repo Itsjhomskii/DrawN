@@ -2,7 +2,6 @@ package drawn.storage;
 
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
-import drawn.model.event.VenueType;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -47,7 +46,7 @@ public final class VenueRepository {
         List<String> fields = EventRepository.parseCsv(row);
         if (fields.size() != 7) throw new IOException("Invalid venue record.");
         try {
-            Venue venue = new Venue(fields.get(0), VenueType.valueOf(fields.get(2)), Integer.parseInt(fields.get(3)),
+            Venue venue = new Venue(fields.get(0), Venue.Type.valueOf(fields.get(2)), Integer.parseInt(fields.get(3)),
                     new BigDecimal(fields.get(4)), new BigDecimal(fields.get(5)), new BigDecimal(fields.get(6)));
             return new VenueCatalog.Entry(venue, fields.get(1));
         } catch (RuntimeException ex) {

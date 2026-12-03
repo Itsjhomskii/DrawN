@@ -1,12 +1,11 @@
 package drawn.gui.views;
 
-import drawn.model.event.BookingStatus;
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentStatus;
 import drawn.service.customer.CustomerWorkflowService;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -98,11 +97,11 @@ final class VenueReservationsPage {
 
     private boolean matches(VenueReservation reservation) {
         return switch (filter) {
-            case "Pending" -> reservation.status() == BookingStatus.PENDING || reservation.status() == BookingStatus.PENDING_PAYMENT
-                    || reservation.status() == BookingStatus.RESERVED;
-            case "Approved" -> reservation.status() == BookingStatus.APPROVED || reservation.status() == BookingStatus.CONFIRMED;
-            case "Declined" -> reservation.status() == BookingStatus.DECLINED;
-            case "Cancelled" -> reservation.status() == BookingStatus.CANCELLED || reservation.status() == BookingStatus.EXPIRED;
+            case "Pending" -> reservation.status() == VenueReservation.BookingStatus.PENDING || reservation.status() == VenueReservation.BookingStatus.PENDING_PAYMENT
+                    || reservation.status() == VenueReservation.BookingStatus.RESERVED;
+            case "Approved" -> reservation.status() == VenueReservation.BookingStatus.APPROVED || reservation.status() == VenueReservation.BookingStatus.CONFIRMED;
+            case "Declined" -> reservation.status() == VenueReservation.BookingStatus.DECLINED;
+            case "Cancelled" -> reservation.status() == VenueReservation.BookingStatus.CANCELLED || reservation.status() == VenueReservation.BookingStatus.EXPIRED;
             default -> true;
         };
     }
@@ -129,7 +128,7 @@ final class VenueReservationsPage {
         HBox badges = new HBox(8, badge(shownStatus, reservationStatusClass(reservation.status())),
                 badge(CustomerText.words(reservation.paymentStatus()), "payment-status"));
         if (linked != null) badges.getChildren().add(badge("Linked event · " + CustomerText.words(linked.approvalStatus()),
-                linked.approvalStatus() == EventApprovalStatus.PUBLISHED ? "status-approved" : "status-neutral"));
+                linked.approvalStatus() == Event.ApprovalStatus.PUBLISHED ? "status-approved" : "status-neutral"));
         else if (!reservation.eventId().isBlank()) badges.getChildren().add(badge("Linked event", "status-neutral"));
         Label linkedName = reservation.eventId().isBlank() ? null : Ui.muted("Related event  •  "
                 + (linked == null ? reservation.eventId() : linked.name()));
@@ -187,7 +186,7 @@ final class VenueReservationsPage {
         if (!reservation.eventId().isBlank()) content.add(Ui.muted("Related event  •  "
                 + (linked == null ? reservation.eventId() : linked.name())
                 + (linked == null ? "" : "  •  Publication status: " + CustomerText.words(linked.approvalStatus()))));
-        if (reservation.status() == BookingStatus.PENDING && reservation.paymentStatus() == PaymentStatus.PAID)
+        if (reservation.status() == VenueReservation.BookingStatus.PENDING && reservation.paymentStatus() == PaymentTransaction.Status.PAID)
             content.add(Ui.muted("This paid request is awaiting administrator approval."));
 
         DrawNDialog detailsDialog = new DrawNDialog("Reservation Details")
@@ -207,7 +206,7 @@ final class VenueReservationsPage {
     }
 
     private void cancel(VenueReservation reservation) {
-        boolean refundDue = reservation.paymentStatus() == PaymentStatus.PAID || reservation.paymentStatus() == PaymentStatus.VERIFIED;
+        boolean refundDue = reservation.paymentStatus() == PaymentTransaction.Status.PAID || reservation.paymentStatus() == PaymentTransaction.Status.VERIFIED;
         String consequences = refundDue
                 ? "This will cancel the reservation. Eligible cancellation returns " + Ui.php(reservation.cost())
                         + " to your wallet through the existing refund service."
@@ -224,21 +223,21 @@ final class VenueReservationsPage {
     }
 
     private boolean canCancel(VenueReservation reservation) {
-        if (reservation.status() == BookingStatus.CANCELLED || reservation.status() == BookingStatus.DECLINED
-                || reservation.status() == BookingStatus.EXPIRED
-                || reservation.paymentStatus() == PaymentStatus.PENDING_VERIFICATION) return false;
-        boolean pendingRequest = reservation.status() == BookingStatus.PENDING
-                || reservation.status() == BookingStatus.PENDING_PAYMENT || reservation.status() == BookingStatus.RESERVED;
+        if (reservation.status() == VenueReservation.BookingStatus.CANCELLED || reservation.status() == VenueReservation.BookingStatus.DECLINED
+                || reservation.status() == VenueReservation.BookingStatus.EXPIRED
+                || reservation.paymentStatus() == PaymentTransaction.Status.PENDING_VERIFICATION) return false;
+        boolean pendingRequest = reservation.status() == VenueReservation.BookingStatus.PENDING
+                || reservation.status() == VenueReservation.BookingStatus.PENDING_PAYMENT || reservation.status() == VenueReservation.BookingStatus.RESERVED;
         if (pendingRequest) return true;
         if (!reservation.date().atTime(reservation.startTime()).isAfter(java.time.LocalDateTime.now())) return false;
         Event event = linkedEvent(reservation);
-        return event == null || (event.approvalStatus() != EventApprovalStatus.CANCELLED
+        return event == null || (event.approvalStatus() != Event.ApprovalStatus.CANCELLED
                 && event.date().atTime(event.startTime()).isAfter(java.time.LocalDateTime.now()));
     }
 
     private static boolean canOrganize(VenueReservation reservation) {
-        return (reservation.status() == BookingStatus.APPROVED || reservation.status() == BookingStatus.CONFIRMED)
-                && reservation.paymentStatus() == PaymentStatus.PAID
+        return (reservation.status() == VenueReservation.BookingStatus.APPROVED || reservation.status() == VenueReservation.BookingStatus.CONFIRMED)
+                && reservation.paymentStatus() == PaymentTransaction.Status.PAID
                 && reservation.eventId().isBlank();
     }
 
@@ -248,7 +247,7 @@ final class VenueReservationsPage {
         return badge;
     }
 
-    private static String reservationStatusClass(BookingStatus status) {
+    private static String reservationStatusClass(VenueReservation.BookingStatus status) {
         return switch (status) {
             case PENDING, PENDING_PAYMENT, RESERVED -> "status-pending";
             case APPROVED, CONFIRMED -> "status-approved";

@@ -1,6 +1,7 @@
 package drawn;
 
-import drawn.model.user.ContactMethod;
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.user.Customer;
 import drawn.model.event.Event;
 import drawn.model.event.TicketCategory;
@@ -10,7 +11,7 @@ import drawn.service.event.ReservationService;
 import drawn.service.event.EventPublishingService;
 import drawn.service.event.EventCancellationService;
 import drawn.service.payment.PaymentService;
-import drawn.service.payment.CommissionPolicy;
+import drawn.service.payment.OrganizerEarningsService.CommissionPolicy;
 import drawn.service.payment.OrganizerEarningsService;
 import drawn.service.event.EventService;
 import drawn.service.event.VenueExtensionService;
@@ -144,23 +145,23 @@ public final class DrawN {
         System.out.println("[1] Email Address");
         System.out.println("[2] Phone Number\n");
         int methodChoice = readInt("Enter your choice: ", 1, 2);
-        ContactMethod method = methodChoice == 1 ? ContactMethod.EMAIL : ContactMethod.PHONE;
+        Customer.ContactMethod method = methodChoice == 1 ? Customer.ContactMethod.EMAIL : Customer.ContactMethod.PHONE;
         String email = null;
         String phone = null;
         try {
-            if (method == ContactMethod.EMAIL) {
+            if (method == Customer.ContactMethod.EMAIL) {
                 email = readEmail();
             } else {
                 phone = readPhone();
             }
             String password = readRequiredPassword();
             BigDecimal initialAmount = readInitialFunding();
-            String contactValue = method == ContactMethod.EMAIL ? email : phone;
+            String contactValue = method == Customer.ContactMethod.EMAIL ? email : phone;
             CustomerAccessService.AuthenticatedCustomer registered = customerAccess.register(firstName, lastName,
                     method, contactValue, password, initialAmount);
             AccountStore.Account account = registered.account();
             Customer customer = registered.customer();
-            if (method == ContactMethod.EMAIL) {
+            if (method == Customer.ContactMethod.EMAIL) {
                 System.out.println("A simulated confirmation email has been sent to " + email + ".");
             }
             System.out.println("\nWALLET SETUP COMPLETE!\n");
@@ -403,8 +404,8 @@ public final class DrawN {
                 int action = readInt("Choose an action: ", 0, 2);
                 if (action == 0) continue;
                 if (action == 1) {
-                    if (selected.paymentStatus() != drawn.model.payment.PaymentStatus.PAID
-                            && selected.paymentStatus() != drawn.model.payment.PaymentStatus.VERIFIED) {
+                    if (selected.paymentStatus() != drawn.model.payment.PaymentTransaction.Status.PAID
+                            && selected.paymentStatus() != drawn.model.payment.PaymentTransaction.Status.VERIFIED) {
                         System.out.println("Only fully paid venue requests can be approved.");
                         continue;
                     }

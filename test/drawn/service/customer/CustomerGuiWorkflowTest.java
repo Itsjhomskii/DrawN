@@ -1,10 +1,18 @@
 package drawn.service.customer;
 
+import drawn.model.user.Customer;
+
+import drawn.model.payment.PaymentTransaction;
+
+import drawn.model.event.VenueReservation;
+
+import drawn.model.event.Venue;
+
+import drawn.model.event.Event;
+
 import drawn.gui.AppServices;
 import drawn.model.event.*;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.ticket.TicketType;
-import drawn.model.user.ContactMethod;
 import drawn.storage.TicketRepository;
 
 import java.math.BigDecimal;
@@ -23,29 +31,29 @@ public final class CustomerGuiWorkflowTest {
         try {
             AppServices services = new AppServices(data);
             var owner = services.customerAccess().register("Jamie", "Organizer", LocalDate.now().minusYears(30),
-                    ContactMethod.EMAIL, "gui-owner@example.test", "pass", new BigDecimal("100000.00"));
+                    Customer.ContactMethod.EMAIL, "gui-owner@example.test", "pass", new BigDecimal("100000.00"));
             var login = services.customerAccess().authenticate("gui-owner@example.test", "pass");
             assert login.account().getWalletBalance().compareTo(new BigDecimal("100000.00")) == 0;
 
-            Venue venue = VenueCatalog.all().stream().filter(v -> v.type() == VenueType.BOTH).findFirst().orElseThrow();
+            Venue venue = VenueCatalog.all().stream().filter(v -> v.type() == Venue.Type.BOTH).findFirst().orElseThrow();
             LocalDate eventDate = LocalDate.now().plusDays(45);
             var paid = services.venueWorkflow().requestAndPay(owner.customer(), owner.account(), venue, eventDate,
-                    LocalTime.of(14, 0), LocalTime.of(16, 0), ReservationPricing.HOURLY);
-            assert paid.status() == BookingStatus.PENDING && paid.paymentStatus() == PaymentStatus.PAID;
+                    LocalTime.of(14, 0), LocalTime.of(16, 0), VenueReservation.Pricing.HOURLY);
+            assert paid.status() == VenueReservation.BookingStatus.PENDING && paid.paymentStatus() == PaymentTransaction.Status.PAID;
             var draft = new EventDraft("GUI Integration Concert", "Disposable customer workflow check",
-                    EventType.CONCERT, EventPurpose.TICKETED_EVENT, EventVisibility.PUBLIC, eventDate,
+                    Event.Type.CONCERT, Event.Purpose.TICKETED_EVENT, Event.Visibility.PUBLIC, eventDate,
                     LocalTime.of(14, 0), LocalTime.of(16, 0), 20, venue,
                     List.of(new TicketCategory("General", new BigDecimal("100.00"), 10)));
             expectIllegal(() -> services.eventCreationService().create(owner.customer(), draft, paid.id(), ""));
 
             services.reservations().approve(paid.id());
             Event event = services.eventCreationService().create(owner.customer(), draft, paid.id(), "");
-            assert event.approvalStatus() == EventApprovalStatus.PUBLISHED;
+            assert event.approvalStatus() == Event.ApprovalStatus.PUBLISHED;
             assert services.events().eventsFor(owner.customer()).stream().anyMatch(e -> e.id().equals(event.id()));
             assert services.publishing().publishedEvents().stream().anyMatch(e -> e.id().equals(event.id()));
 
             var buyer = services.customerAccess().register("Taylor", "Buyer", LocalDate.now().minusYears(25),
-                    ContactMethod.EMAIL, "gui-buyer@example.test", "pass", new BigDecimal("1000.00"));
+                    Customer.ContactMethod.EMAIL, "gui-buyer@example.test", "pass", new BigDecimal("1000.00"));
             TicketType category = services.publishing().ticketTypes(event.id()).get(0);
             services.publishing().buyTicket(buyer.customer(), buyer.account(), event.id(), category.id(), 2);
             assert buyer.account().getWalletBalance().compareTo(new BigDecimal("800.00")) == 0;
@@ -58,7 +66,7 @@ public final class CustomerGuiWorkflowTest {
             assert services.publishing().ticketTypes(event.id()).get(0).remaining() == 8;
 
             var lowFunds = services.customerAccess().register("Casey", "Lowfunds", LocalDate.now().minusYears(22),
-                    ContactMethod.EMAIL, "gui-lowfunds@example.test", "pass", new BigDecimal("500.00"));
+                    Customer.ContactMethod.EMAIL, "gui-lowfunds@example.test", "pass", new BigDecimal("500.00"));
             BigDecimal balanceBefore = lowFunds.account().getWalletBalance();
             expectIllegal(() -> services.publishing().buyTicket(lowFunds.customer(), lowFunds.account(), event.id(), category.id(), 6));
             assert lowFunds.account().getWalletBalance().compareTo(balanceBefore) == 0;

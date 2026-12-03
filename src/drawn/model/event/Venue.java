@@ -1,12 +1,16 @@
 package drawn.model.event;
 
+import drawn.model.event.Event;
+
 import java.math.BigDecimal;
 import java.util.Objects;
 
 /** A selectable venue identified by its name. */
-public record Venue(String name, VenueType type, int capacity, BigDecimal hourlyRate,
+public record Venue(String name, Venue.Type type, int capacity, BigDecimal hourlyRate,
                     BigDecimal morningRate, BigDecimal afternoonRate) {
-    public Venue(String name, VenueType type) {
+    public enum Type { NON_COMMERCIAL, COMMERCIAL, BOTH }
+
+    public Venue(String name, Venue.Type type) {
         this(name, type, Integer.MAX_VALUE, new BigDecimal("1000.00"),
                 new BigDecimal("5000.00"), new BigDecimal("5000.00"));
     }
@@ -28,10 +32,10 @@ public record Venue(String name, VenueType type, int capacity, BigDecimal hourly
         return price;
     }
 
-    public boolean supports(EventPurpose purpose) {
+    public boolean supports(Event.Purpose purpose) {
         Objects.requireNonNull(purpose, "Event purpose cannot be null");
-        return type == VenueType.BOTH
-                || (purpose == EventPurpose.SOCIAL_GATHERING && type == VenueType.NON_COMMERCIAL)
-                || (purpose == EventPurpose.TICKETED_EVENT && type == VenueType.COMMERCIAL);
+        return type == Venue.Type.BOTH
+                || (purpose == Event.Purpose.SOCIAL_GATHERING && type == Venue.Type.NON_COMMERCIAL)
+                || (purpose == Event.Purpose.TICKETED_EVENT && type == Venue.Type.COMMERCIAL);
     }
 }

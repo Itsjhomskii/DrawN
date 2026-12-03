@@ -1,14 +1,14 @@
 package drawn.service.event;
 
+import drawn.model.payment.PaymentTransaction;
+
+import drawn.model.event.VenueReservation;
+
+import drawn.model.event.Event;
+
 import drawn.model.event.EventDraft;
-import drawn.model.event.EventPurpose;
-import drawn.model.event.EventType;
-import drawn.model.event.EventVisibility;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
-import drawn.model.payment.PaymentStatus;
-import drawn.model.user.ContactMethod;
 import drawn.model.user.Customer;
 import drawn.service.payment.PaymentService;
 import drawn.storage.AccountStore;
@@ -46,10 +46,10 @@ public final class VenueExtensionReviewTest {
         VenueExtensionService extensions = new VenueExtensionService(events, reservations, extensionRepo,
                 java.time.Clock.systemDefaultZone());
 
-        Customer owner = new Customer("extension-owner", "Extension Owner", ContactMethod.EMAIL,
+        Customer owner = new Customer("extension-owner", "Extension Owner", Customer.ContactMethod.EMAIL,
                 "extension-owner@example.test", LocalDate.now().minusYears(30));
         AccountStore.Account wallet = new AccountStore.Account(owner.getId(), "Extension", "Owner",
-                owner.getDateOfBirth().toString(), "extension-owner@example.test", "", ContactMethod.EMAIL,
+                owner.getDateOfBirth().toString(), "extension-owner@example.test", "", Customer.ContactMethod.EMAIL,
                 "test-password", new BigDecimal("50000.00"));
         accounts.register(wallet, wallet.getWalletBalance());
         Venue venue = VenueCatalog.all().stream().filter(candidate -> candidate.type().name().equals("BOTH"))
@@ -60,7 +60,7 @@ public final class VenueExtensionReviewTest {
                 LocalTime.of(11, 0), "Review conflict", events, reservations, payment);
         var conflictRequest = extensions.request(owner, conflictingBooking.eventId(), LocalTime.of(11, 30));
         var other = reservations.request(owner, venue, firstDate, LocalTime.of(13, 0), LocalTime.of(14, 0),
-                ReservationPricing.HOURLY);
+                VenueReservation.Pricing.HOURLY);
         payment.payVenue(owner, wallet, other.id());
         reservations.approve(other.id());
         expectIllegal(() -> extensions.approve(conflictRequest.id()));
@@ -84,7 +84,7 @@ public final class VenueExtensionReviewTest {
         assert events.allEvents().stream().filter(e -> e.id().equals(approvedBooking.eventId()))
                 .findFirst().orElseThrow().endTime().equals(LocalTime.of(11, 30));
         assert reservationRepo.findById(approvedBooking.reservationId()).endTime().equals(LocalTime.of(11, 30));
-        assert reservationRepo.findById(approvedBooking.reservationId()).paymentStatus() == PaymentStatus.PAID;
+        assert reservationRepo.findById(approvedBooking.reservationId()).paymentStatus() == PaymentTransaction.Status.PAID;
         assert accounts.findAccount(owner.getId()).getWalletBalance().compareTo(balanceBeforeDecision) == 0
                 : "extension approval must not introduce an undefined wallet charge";
         expectIllegal(() -> extensions.approve(approvalRequest.id()));
@@ -103,12 +103,12 @@ public final class VenueExtensionReviewTest {
                                                        LocalDate date, LocalTime start, LocalTime end, String name,
                                                        EventService events, ReservationService reservations,
                                                        PaymentService payment) throws Exception {
-        var booking = reservations.request(owner, venue, date, start, end, ReservationPricing.HOURLY);
+        var booking = reservations.request(owner, venue, date, start, end, VenueReservation.Pricing.HOURLY);
         payment.payVenue(owner, wallet, booking.id());
         reservations.approve(booking.id());
         var event = events.createPublishedForApprovedReservation(owner,
-                new EventDraft(name, "A social gathering used by the extension review check.", EventType.OTHER,
-                        EventPurpose.SOCIAL_GATHERING, EventVisibility.PUBLIC, date, start, end, 20, venue, null),
+                new EventDraft(name, "A social gathering used by the extension review check.", Event.Type.OTHER,
+                        Event.Purpose.SOCIAL_GATHERING, Event.Visibility.PUBLIC, date, start, end, 20, venue, null),
                 booking.id());
         return new BookingEvent(event.id(), booking.id());
     }

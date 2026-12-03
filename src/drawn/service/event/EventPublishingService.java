@@ -1,11 +1,7 @@
 package drawn.service.event;
 
-import drawn.model.event.BookingStatus;
 import drawn.model.event.Event;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentPurpose;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.payment.PaymentTransaction;
 import drawn.model.ticket.TicketType;
 import drawn.model.user.Customer;
@@ -49,9 +45,9 @@ public final class EventPublishingService {
         events.archiveCompletedEvents(now);
         Set<String> published=new HashSet<>(tickets.publishedEventIds());
         return events.findAll().stream().filter(e->published.contains(e.id())
-                || e.purpose() != drawn.model.event.EventPurpose.TICKETED_EVENT)
-                .filter(e -> e.approvalStatus()==drawn.model.event.EventApprovalStatus.PUBLISHED
-                        && e.visibility()==drawn.model.event.EventVisibility.PUBLIC
+                || e.purpose() != drawn.model.event.Event.Purpose.TICKETED_EVENT)
+                .filter(e -> e.approvalStatus()==drawn.model.event.Event.ApprovalStatus.PUBLISHED
+                        && e.visibility()==drawn.model.event.Event.Visibility.PUBLIC
                         && e.date().atTime(e.endTime()).isAfter(now)).toList();
     }
     public List<TicketType> ticketTypes(String eventId)throws IOException{return tickets.types(eventId);}
@@ -62,7 +58,7 @@ public final class EventPublishingService {
 
     public void configureTickets(Customer organizer,String eventId,List<TicketType> types)throws IOException{
         Event event=ownedEvent(organizer,eventId);
-        if(event.purpose()!=drawn.model.event.EventPurpose.TICKETED_EVENT)
+        if(event.purpose()!=drawn.model.event.Event.Purpose.TICKETED_EVENT)
             throw new IllegalArgumentException("Social events cannot have ticket categories.");
         if(types==null||types.isEmpty())throw new IllegalArgumentException("Add at least one ticket category.");
         List<TicketType> prior=tickets.types(eventId);
@@ -101,14 +97,14 @@ public final class EventPublishingService {
     public void publish(Customer organizer,String eventId)throws IOException{
         Event event=ownedEvent(organizer,eventId);
         if(tickets.isPublished(eventId))throw new IllegalArgumentException("Event is already published.");
-        if(event.approvalStatus()!=drawn.model.event.EventApprovalStatus.DRAFT
-                &&event.approvalStatus()!=drawn.model.event.EventApprovalStatus.PENDING
-                &&event.approvalStatus()!=drawn.model.event.EventApprovalStatus.APPROVED
-                &&event.approvalStatus()!=drawn.model.event.EventApprovalStatus.PUBLISHED)
+        if(event.approvalStatus()!=drawn.model.event.Event.ApprovalStatus.DRAFT
+                &&event.approvalStatus()!=drawn.model.event.Event.ApprovalStatus.PENDING
+                &&event.approvalStatus()!=drawn.model.event.Event.ApprovalStatus.APPROVED
+                &&event.approvalStatus()!=drawn.model.event.Event.ApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("This event cannot be published in its current status.");
         if(tickets.types(eventId).isEmpty())throw new IllegalArgumentException("Configure ticket categories before publishing.");
         tickets.publish(eventId,organizer.getId());
-        events.updateStatus(eventId,drawn.model.event.EventApprovalStatus.PUBLISHED);
+        events.updateStatus(eventId,drawn.model.event.Event.ApprovalStatus.PUBLISHED);
     }
 
     public void buyTicket(Customer purchaser,AccountStore.Account account,String eventId,String ticketTypeId,int quantity)throws IOException{
@@ -118,8 +114,8 @@ public final class EventPublishingService {
         events.archiveCompletedEvents(now);
         Event event=events.findAll().stream().filter(e->e.id().equals(eventId)).findFirst().orElseThrow(()->new IllegalArgumentException("Event not found."));
         if(!tickets.isPublished(eventId))throw new IllegalArgumentException("Event is not published.");
-        if(event.approvalStatus()!=drawn.model.event.EventApprovalStatus.PUBLISHED
-                ||event.purpose()!=drawn.model.event.EventPurpose.TICKETED_EVENT)
+        if(event.approvalStatus()!=drawn.model.event.Event.ApprovalStatus.PUBLISHED
+                ||event.purpose()!=drawn.model.event.Event.Purpose.TICKETED_EVENT)
             throw new IllegalArgumentException("Tickets are not available for this event.");
         if(!event.date().atTime(event.endTime()).isAfter(now))
             throw new IllegalArgumentException("Ticket sales are closed because this event has already ended.");
@@ -170,8 +166,8 @@ public final class EventPublishingService {
         if (!event.date().isAfter(java.time.LocalDate.now()))
             throw new IllegalArgumentException("Tickets for past or current events cannot be cancelled.");
         PaymentTransaction payment = payments.findAll().stream().filter(transaction -> transaction.referenceId().equals(purchaseId)
-                && transaction.customerId().equals(purchaser.getId()) && transaction.purpose() == PaymentPurpose.TICKET_RESERVATION
-                && (transaction.status() == PaymentStatus.PAID || transaction.status() == PaymentStatus.VERIFIED)
+                && transaction.customerId().equals(purchaser.getId()) && transaction.purpose() == PaymentTransaction.Purpose.TICKET_RESERVATION
+                && (transaction.status() == PaymentTransaction.Status.PAID || transaction.status() == PaymentTransaction.Status.VERIFIED)
                 && transaction.amount().compareTo(quote.purchase().amount()) == 0).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("The original ticket payment could not be verified."));
         String operation = "ticket-cancel:" + purchaseId;
@@ -187,9 +183,9 @@ public final class EventPublishingService {
         if(!accounts.hasWalletTransaction(account.getId(),"PAYMENT:"+walletRef))accounts.charge(account,amount,walletRef);
         tickets.purchase(purchaseId,eventId,typeId,customerId,quantity,amount);
         tickets.reconcileSoldQuantity(eventId,typeId);
-        if(!payments.hasTransaction(customerId,purchaseId,PaymentPurpose.TICKET_RESERVATION,PaymentStatus.PAID)
+        if(!payments.hasTransaction(customerId,purchaseId,PaymentTransaction.Purpose.TICKET_RESERVATION,PaymentTransaction.Status.PAID)
                 &&!payments.hasTransaction(transactionId))payments.append(new PaymentTransaction(transactionId,customerId,purchaseId,
-                PaymentPurpose.TICKET_RESERVATION,amount,PaymentStatus.PAID,LocalDateTime.now()));
+                PaymentTransaction.Purpose.TICKET_RESERVATION,amount,PaymentTransaction.Status.PAID,LocalDateTime.now()));
         journal.state(operation,"COMPLETED");
     }
 
@@ -225,11 +221,11 @@ public final class EventPublishingService {
         String organizerFeePaymentId = "ticket-cancel-organizer-fee:" + purchase.id();
         String adminFeePaymentId = "ticket-cancel-admin-fee:" + purchase.id();
         if (!payments.hasTransaction(refundPaymentId)) payments.append(new PaymentTransaction(refundPaymentId, buyer.getId(),
-                purchase.id(), PaymentPurpose.TICKET_RESERVATION, quote.refundAmount(), PaymentStatus.REFUNDED, LocalDateTime.now()));
+                purchase.id(), PaymentTransaction.Purpose.TICKET_RESERVATION, quote.refundAmount(), PaymentTransaction.Status.REFUNDED, LocalDateTime.now()));
         if (!payments.hasTransaction(organizerFeePaymentId)) payments.append(new PaymentTransaction(organizerFeePaymentId,
-                organizer.getId(), purchase.id(), PaymentPurpose.TICKET_CANCELLATION_FEE, quote.organizerFee(), PaymentStatus.PAID, LocalDateTime.now()));
+                organizer.getId(), purchase.id(), PaymentTransaction.Purpose.TICKET_CANCELLATION_FEE, quote.organizerFee(), PaymentTransaction.Status.PAID, LocalDateTime.now()));
         if (!payments.hasTransaction(adminFeePaymentId)) payments.append(new PaymentTransaction(adminFeePaymentId,
-                ADMIN_LEDGER_ACCOUNT, purchase.id(), PaymentPurpose.TICKET_CANCELLATION_FEE, quote.adminFee(), PaymentStatus.PAID, LocalDateTime.now()));
+                ADMIN_LEDGER_ACCOUNT, purchase.id(), PaymentTransaction.Purpose.TICKET_CANCELLATION_FEE, quote.adminFee(), PaymentTransaction.Status.PAID, LocalDateTime.now()));
         if (purchase.status() != drawn.model.ticket.TicketPurchaseStatus.CANCELLED) {
             tickets.updatePurchaseStatus(purchase.id(), drawn.model.ticket.TicketPurchaseStatus.CANCELLED);
             tickets.reconcileSoldQuantity(purchase.eventId(), purchase.ticketTypeId());

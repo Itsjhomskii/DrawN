@@ -1,6 +1,7 @@
 package drawn.storage;
 
-import drawn.model.event.ReservationPricing;
+import drawn.model.event.VenueReservation;
+
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -43,7 +44,7 @@ public final class VenueReceiptRepository {
     }
 
     public record Receipt(String id, String reservationId, String customerId, String venueName, String eventPurpose,
-                          LocalDate date, LocalTime startTime, LocalTime endTime, ReservationPricing pricing,
+                          LocalDate date, LocalTime startTime, LocalTime endTime, VenueReservation.Pricing pricing,
                           BigDecimal durationHours, BigDecimal rate, BigDecimal venueFee, BigDecimal serviceFee, BigDecimal total,
                           String status, LocalDateTime createdAt) { }
 }

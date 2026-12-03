@@ -1,13 +1,8 @@
 package drawn.storage;
 
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
-import drawn.model.event.EventPurpose;
-import drawn.model.event.EventType;
-import drawn.model.event.EventVisibility;
 import drawn.model.event.TicketCategory;
 import drawn.model.event.Venue;
-import drawn.model.event.VenueType;
 import drawn.model.event.VenueCatalog;
 
 import java.io.IOException;
@@ -168,14 +163,14 @@ public final class EventRepository {
         for (List<String> fields : uniqueEvents.values()) {
             try {
                 Venue venue = VenueCatalog.all().stream().filter(candidate -> candidate.name().equals(fields.get(11))
-                        && candidate.type() == VenueType.valueOf(fields.get(12))).findFirst()
-                        .orElseGet(() -> new Venue(fields.get(11), VenueType.valueOf(fields.get(12))));
+                        && candidate.type() == Venue.Type.valueOf(fields.get(12))).findFirst()
+                        .orElseGet(() -> new Venue(fields.get(11), Venue.Type.valueOf(fields.get(12))));
                 events.add(new Event(fields.get(0), fields.get(1), fields.get(2), fields.get(3),
-                        EventType.valueOf(fields.get(4)), EventPurpose.valueOf(fields.get(5)),
-                        EventVisibility.valueOf(fields.get(6)), LocalDate.parse(fields.get(7)),
+                        Event.Type.valueOf(fields.get(4)), Event.Purpose.valueOf(fields.get(5)),
+                        Event.Visibility.valueOf(fields.get(6)), LocalDate.parse(fields.get(7)),
                         LocalTime.parse(fields.get(8)), LocalTime.parse(fields.get(9)),
                         Integer.parseInt(fields.get(10)), venue,
-                        EventApprovalStatus.valueOf(fields.get(13)), LocalDateTime.parse(fields.get(14)),
+                        Event.ApprovalStatus.valueOf(fields.get(13)), LocalDateTime.parse(fields.get(14)),
                         categoriesByEvent.getOrDefault(fields.get(0), List.of())));
             } catch (RuntimeException ex) {
                 throw new IOException("Invalid event submission record.", ex);
@@ -188,7 +183,7 @@ public final class EventRepository {
         return findAll().stream().filter(event -> event.organizerId().equals(organizerId)).toList();
     }
 
-    public synchronized void updateStatus(String eventId, EventApprovalStatus status) throws IOException {
+    public synchronized void updateStatus(String eventId, Event.ApprovalStatus status) throws IOException {
         List<String> rows = new ArrayList<>(readRecords(eventsFile, EVENT_HEADER));
         Path targetFile = eventsFile;
         if (findEventRow(rows, eventId) < 1) {
@@ -223,7 +218,7 @@ public final class EventRepository {
             if (row.isBlank()) { remaining.add(row); continue; }
             List<String> fields = parseCsv(row);
             boolean endedAndPublished = fields.size() == 15
-                    && EventApprovalStatus.PUBLISHED.name().equals(fields.get(13))
+                    && Event.ApprovalStatus.PUBLISHED.name().equals(fields.get(13))
                     && !LocalDate.parse(fields.get(7)).atTime(LocalTime.parse(fields.get(9))).isAfter(now);
             if (endedAndPublished) {
                 if (findEventRow(completed, fields.get(0)) < 1) completed.add(row);
@@ -253,8 +248,8 @@ public final class EventRepository {
     }
 
     public synchronized List<Event> findPublicApproved() throws IOException {
-        return findAll().stream().filter(event -> event.visibility() == EventVisibility.PUBLIC
-                && event.approvalStatus() == EventApprovalStatus.APPROVED).toList();
+        return findAll().stream().filter(event -> event.visibility() == Event.Visibility.PUBLIC
+                && event.approvalStatus() == Event.ApprovalStatus.APPROVED).toList();
     }
 
     private static List<String> readRecords(Path file, String expectedHeader) throws IOException {

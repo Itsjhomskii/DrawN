@@ -1,7 +1,7 @@
 package drawn.gui.views;
 
-import drawn.model.event.EventPurpose;
-import drawn.model.event.ReservationPricing;
+import drawn.model.event.Event;
+
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
 import drawn.model.event.VenueReservation;
@@ -26,12 +26,12 @@ import java.time.LocalTime;
 final class VenueRequestPage {
     private final MainShell shell;
     private final Venue selectedVenue;
-    private final ComboBox<EventPurpose> purpose = new ComboBox<>();
+    private final ComboBox<Event.Purpose> purpose = new ComboBox<>();
     private final ComboBox<Venue> venue = new ComboBox<>();
     private final DatePicker date = new DatePicker();
     private final TextField start = Ui.field("HH:mm, e.g. 08:00");
     private final TextField end = Ui.field("HH:mm, e.g. 12:00");
-    private final ComboBox<ReservationPricing> pricing = new ComboBox<>();
+    private final ComboBox<VenueReservation.Pricing> pricing = new ComboBox<>();
     private final Label amountDue = Ui.muted("Amount due: —");
     private final Label venueInfo = Ui.muted("");
 
@@ -45,13 +45,13 @@ final class VenueRequestPage {
         end.setId("venue-end");
         pricing.setId("venue-pricing");
 
-        purpose.getItems().setAll(java.util.Arrays.stream(EventPurpose.values()).filter(selectedVenue::supports).toList());
+        purpose.getItems().setAll(java.util.Arrays.stream(Event.Purpose.values()).filter(selectedVenue::supports).toList());
         purpose.setConverter(converter(CustomerWorkflowService::displayPurpose));
         venue.setConverter(converter(Venue::name));
         venue.getItems().setAll(selectedVenue);
         venue.getSelectionModel().select(selectedVenue);
         venue.setDisable(true);
-        pricing.getItems().setAll(ReservationPricing.values());
+        pricing.getItems().setAll(VenueReservation.Pricing.values());
         pricing.setConverter(converter(Ui::label));
         date.getStyleClass().add("text-input");
         date.setDayCellFactory(picker -> new DateCell() {
@@ -122,7 +122,7 @@ final class VenueRequestPage {
             if (day.isBefore(LocalDate.now())) throw new IllegalArgumentException("Event date cannot be in the past.");
             LocalTime from = Ui.time(start.getText(), "Start time");
             LocalTime to = Ui.time(end.getText(), "End time");
-            ReservationPricing rate = pricing.getValue();
+            VenueReservation.Pricing rate = pricing.getValue();
             BigDecimal quote = shell.services().workflow().quoteVenueRequest(shell.session().account(), chosen, from, to, rate);
             String review = "Venue: " + chosen.name() + "\nDate: " + day + "\nTime: " + from + "-" + to + "\nAmount due: " + Ui.php(quote);
             if (!Ui.confirm("Confirm full reservation payment?", review)) {

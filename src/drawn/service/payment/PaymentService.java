@@ -1,9 +1,6 @@
 package drawn.service.payment;
 
-import drawn.model.event.BookingStatus;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentPurpose;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.payment.PaymentTransaction;
 import drawn.model.user.Customer;
 import drawn.storage.AccountStore;
@@ -11,8 +8,6 @@ import drawn.storage.PaymentRepository;
 import drawn.storage.ReservationRepository;
 import drawn.storage.TransactionJournal;
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.Venue;
 import drawn.storage.EventRepository;
 import java.io.IOException;
@@ -39,9 +34,9 @@ public final class PaymentService {
         VenueReservation r = reservations.findById(reservationId);
         if (!r.organizerId().equals(customer.getId()) || !account.getId().equals(customer.getId()))
             throw new IllegalArgumentException("Reservation does not belong to this customer.");
-        if (r.status() != BookingStatus.PENDING && r.status() != BookingStatus.APPROVED)
+        if (r.status() != VenueReservation.BookingStatus.PENDING && r.status() != VenueReservation.BookingStatus.APPROVED)
             throw new IllegalArgumentException("Only pending or approved reservations can be paid.");
-        if (r.paymentStatus() != PaymentStatus.UNPAID) throw new IllegalArgumentException("Reservation is not unpaid.");
+        if (r.paymentStatus() != PaymentTransaction.Status.UNPAID) throw new IllegalArgumentException("Reservation is not unpaid.");
         new drawn.service.event.ReservationService(events, reservations)
                 .ensureScheduleAvailable(r.venueName(), r.date(), r.startTime(), r.endTime(), r.id());
         String operation = "venuepay:" + r.id();
@@ -58,15 +53,15 @@ public final class PaymentService {
     /** Edits the schedule and price of a paid request before administrator approval. */
     public VenueReservation editPendingVenue(Customer customer, AccountStore.Account account, String reservationId,
                                              Venue venue, java.time.LocalDate date, java.time.LocalTime start,
-                                             java.time.LocalTime end, ReservationPricing pricing) throws IOException {
+                                             java.time.LocalTime end, VenueReservation.Pricing pricing) throws IOException {
         VenueReservation current = reservations.findById(reservationId);
         if (!current.organizerId().equals(customer.getId()) || !account.getId().equals(customer.getId()))
             throw new IllegalArgumentException("Reservation does not belong to this customer.");
-        if (current.status() != BookingStatus.PENDING || !current.eventId().isBlank())
+        if (current.status() != VenueReservation.BookingStatus.PENDING || !current.eventId().isBlank())
             throw new IllegalArgumentException("Only unapproved reservations without a linked event can be edited.");
         new drawn.service.event.ReservationService(events, reservations)
                 .ensureScheduleAvailable(venue.name(), date, start, end, current.id());
-        if (current.paymentStatus() != PaymentStatus.PAID)
+        if (current.paymentStatus() != PaymentTransaction.Status.PAID)
             throw new IllegalArgumentException("Only paid reservations can be edited.");
         if (!current.venueName().equals(venue.name()))
             throw new IllegalArgumentException("The venue cannot be changed after the request is submitted.");
@@ -97,13 +92,13 @@ public final class PaymentService {
             } else if (!accounts.hasWalletTransaction(account.getId(), "REFUND:" + walletReference)) {
                 accounts.refund(account, amount, walletReference);
             }
-            PaymentStatus transactionStatus = adjustment.equals("CHARGE") ? PaymentStatus.PAID : PaymentStatus.REFUNDED;
+            PaymentTransaction.Status transactionStatus = adjustment.equals("CHARGE") ? PaymentTransaction.Status.PAID : PaymentTransaction.Status.REFUNDED;
             if (!ledger.hasTransaction(payload.get(9))) ledger.append(new PaymentTransaction(payload.get(9), account.getId(),
-                    current.id(), PaymentPurpose.VENUE_BOOKING, amount, transactionStatus, LocalDateTime.now()));
+                    current.id(), PaymentTransaction.Purpose.VENUE_BOOKING, amount, transactionStatus, LocalDateTime.now()));
         }
         VenueReservation edited = new VenueReservation(current.id(), current.eventId(), current.organizerId(),
                 current.venueName(), java.time.LocalDate.parse(payload.get(2)), java.time.LocalTime.parse(payload.get(3)),
-                java.time.LocalTime.parse(payload.get(4)), ReservationPricing.valueOf(payload.get(5)),
+                java.time.LocalTime.parse(payload.get(4)), VenueReservation.Pricing.valueOf(payload.get(5)),
                 new BigDecimal(payload.get(6)), current.status(), current.paymentStatus(), current.declineReason());
         reservations.update(edited);
         journal.state(operation, "COMPLETED");
@@ -115,14 +110,14 @@ public final class PaymentService {
         String walletRef = "venue:" + reservation.id();
         if (!accounts.hasWalletTransaction(account.getId(), "PAYMENT:" + walletRef))
             accounts.charge(account, reservation.cost(), walletRef);
-        if (!ledger.hasTransaction(account.getId(), reservation.id(), PaymentPurpose.VENUE_BOOKING, PaymentStatus.PAID)
+        if (!ledger.hasTransaction(account.getId(), reservation.id(), PaymentTransaction.Purpose.VENUE_BOOKING, PaymentTransaction.Status.PAID)
                 && !ledger.hasTransaction(paymentId)) ledger.append(new PaymentTransaction(paymentId, account.getId(),
-                reservation.id(), PaymentPurpose.VENUE_BOOKING, reservation.cost(), PaymentStatus.PAID, LocalDateTime.now()));
+                reservation.id(), PaymentTransaction.Purpose.VENUE_BOOKING, reservation.cost(), PaymentTransaction.Status.PAID, LocalDateTime.now()));
         // A customer payment submits a request; it must never approve the request.  Keep a
         // pending request pending until an administrator makes the decision.  APPROVED is
         // retained here only for legacy records that were approved before this workflow.
-        VenueReservation paid = reservation.withPayment(PaymentStatus.PAID);
-        if (reservation.paymentStatus() != PaymentStatus.PAID)
+        VenueReservation paid = reservation.withPayment(PaymentTransaction.Status.PAID);
+        if (reservation.paymentStatus() != PaymentTransaction.Status.PAID)
             reservations.update(paid);
         journal.state(operation, "COMPLETED");
         return paid;
@@ -141,22 +136,22 @@ public final class PaymentService {
         VenueReservation current = reservations.findById(reservationId);
         if (!current.organizerId().equals(account.getId()))
             throw new IllegalArgumentException("Reservation does not belong to this customer.");
-        if (current.status() == BookingStatus.CANCELLED) throw new IllegalArgumentException("Reservation is already cancelled.");
-        if (current.status() == BookingStatus.EXPIRED || current.status() == BookingStatus.DECLINED)
+        if (current.status() == VenueReservation.BookingStatus.CANCELLED) throw new IllegalArgumentException("Reservation is already cancelled.");
+        if (current.status() == VenueReservation.BookingStatus.EXPIRED || current.status() == VenueReservation.BookingStatus.DECLINED)
             throw new IllegalArgumentException("This reservation cannot be cancelled in its current status.");
-        if (current.paymentStatus() == PaymentStatus.PENDING_VERIFICATION)
+        if (current.paymentStatus() == PaymentTransaction.Status.PENDING_VERIFICATION)
             throw new IllegalArgumentException("Resolve the pending payment verification before cancelling this reservation.");
-        boolean pendingRequest = current.status() == BookingStatus.PENDING
-                || current.status() == BookingStatus.PENDING_PAYMENT || current.status() == BookingStatus.RESERVED;
+        boolean pendingRequest = current.status() == VenueReservation.BookingStatus.PENDING
+                || current.status() == VenueReservation.BookingStatus.PENDING_PAYMENT || current.status() == VenueReservation.BookingStatus.RESERVED;
         if (!pendingRequest && !current.date().atTime(current.startTime()).isAfter(LocalDateTime.now()))
             throw new IllegalArgumentException("Reservations cannot be cancelled after their start time.");
         if (events != null && !current.eventId().isBlank()) {
             Event event = events.findAll().stream().filter(e -> e.id().equals(current.eventId())).findFirst().orElse(null);
-            if (!pendingRequest && event != null && (event.approvalStatus() == EventApprovalStatus.CANCELLED
+            if (!pendingRequest && event != null && (event.approvalStatus() == Event.ApprovalStatus.CANCELLED
                     || !event.date().atTime(event.startTime()).isAfter(LocalDateTime.now())))
                 throw new IllegalArgumentException("Reservations attached to cancelled or completed events cannot be cancelled.");
         }
-        boolean refund = current.paymentStatus() == PaymentStatus.PAID || current.paymentStatus() == PaymentStatus.VERIFIED;
+        boolean refund = current.paymentStatus() == PaymentTransaction.Status.PAID || current.paymentStatus() == PaymentTransaction.Status.VERIFIED;
         String operation = "cancel-reservation:" + current.id();
         String refundTxId = "refund-venue:" + current.id();
         journal.begin(operation, "RESERVATION_CANCELLATION",
@@ -171,14 +166,14 @@ public final class PaymentService {
             String refundRef = "venue:" + current.id();
             if (!accounts.hasWalletTransaction(account.getId(), "REFUND:" + refundRef))
                 accounts.refund(account, current.cost(), refundRef);
-            if (!ledger.hasTransaction(account.getId(), current.id(), PaymentPurpose.VENUE_BOOKING, PaymentStatus.REFUNDED)
+            if (!ledger.hasTransaction(account.getId(), current.id(), PaymentTransaction.Purpose.VENUE_BOOKING, PaymentTransaction.Status.REFUNDED)
                     && !ledger.hasTransaction(refundTxId)) ledger.append(new PaymentTransaction(refundTxId,
-                    account.getId(), current.id(), PaymentPurpose.VENUE_BOOKING, current.cost(),
-                    PaymentStatus.REFUNDED, LocalDateTime.now()));
-            updated = updated.withPayment(PaymentStatus.REFUNDED);
+                    account.getId(), current.id(), PaymentTransaction.Purpose.VENUE_BOOKING, current.cost(),
+                    PaymentTransaction.Status.REFUNDED, LocalDateTime.now()));
+            updated = updated.withPayment(PaymentTransaction.Status.REFUNDED);
         }
-        updated = updated.withStatus(BookingStatus.CANCELLED, "");
-        if (current.status() != BookingStatus.CANCELLED || (refund && current.paymentStatus() != PaymentStatus.REFUNDED))
+        updated = updated.withStatus(VenueReservation.BookingStatus.CANCELLED, "");
+        if (current.status() != VenueReservation.BookingStatus.CANCELLED || (refund && current.paymentStatus() != PaymentTransaction.Status.REFUNDED))
             reservations.update(updated);
         journal.state(operation, "COMPLETED");
         return updated;
@@ -207,20 +202,20 @@ public final class PaymentService {
         return ledger.findByCustomer(customer.getId());
     }
     public void refundVenue(AccountStore.Account account, VenueReservation reservation) throws IOException {
-        if (reservation.paymentStatus() != PaymentStatus.PAID) return;
+        if (reservation.paymentStatus() != PaymentTransaction.Status.PAID) return;
         accounts.refund(account, reservation.cost(), "venue:" + reservation.id());
-        VenueReservation refunded = reservation.withPayment(PaymentStatus.REFUNDED);
+        VenueReservation refunded = reservation.withPayment(PaymentTransaction.Status.REFUNDED);
         reservations.update(refunded);
         ledger.append(new PaymentTransaction(UUID.randomUUID().toString(), account.getId(), reservation.id(),
-                PaymentPurpose.VENUE_BOOKING, reservation.cost(), PaymentStatus.REFUNDED, LocalDateTime.now()));
+                PaymentTransaction.Purpose.VENUE_BOOKING, reservation.cost(), PaymentTransaction.Status.REFUNDED, LocalDateTime.now()));
     }
 
     public VenueReservation declineReservation(AccountStore.Account owner, String reservationId, String reason)
             throws IOException {
         if (reason == null || reason.isBlank()) throw new IllegalArgumentException("A decline reason is required.");
         VenueReservation current = reservations.findById(reservationId);
-        if (current.status() == BookingStatus.DECLINED) throw new IllegalArgumentException("Reservation is already declined.");
-        if (current.paymentStatus() == PaymentStatus.PAID) {
+        if (current.status() == VenueReservation.BookingStatus.DECLINED) throw new IllegalArgumentException("Reservation is already declined.");
+        if (current.paymentStatus() == PaymentTransaction.Status.PAID) {
             if (!owner.getId().equals(current.organizerId())) throw new IllegalArgumentException("Wrong reservation owner.");
             String refundReference = "venue:" + current.id();
             String refundId = "refund-venue:" + current.id();
@@ -228,13 +223,13 @@ public final class PaymentService {
             // an interrupted decline safe instead of issuing a second refund.
             if (!accounts.hasWalletTransaction(owner.getId(), "REFUND:" + refundReference))
                 accounts.refund(owner, current.cost(), refundReference);
-            if (!ledger.hasTransaction(owner.getId(), current.id(), PaymentPurpose.VENUE_BOOKING, PaymentStatus.REFUNDED)
+            if (!ledger.hasTransaction(owner.getId(), current.id(), PaymentTransaction.Purpose.VENUE_BOOKING, PaymentTransaction.Status.REFUNDED)
                     && !ledger.hasTransaction(refundId))
                 ledger.append(new PaymentTransaction(refundId, owner.getId(), current.id(),
-                        PaymentPurpose.VENUE_BOOKING, current.cost(), PaymentStatus.REFUNDED, LocalDateTime.now()));
-            current = current.withPayment(PaymentStatus.REFUNDED);
+                        PaymentTransaction.Purpose.VENUE_BOOKING, current.cost(), PaymentTransaction.Status.REFUNDED, LocalDateTime.now()));
+            current = current.withPayment(PaymentTransaction.Status.REFUNDED);
         }
-        VenueReservation declined = current.withStatus(BookingStatus.DECLINED, reason);
+        VenueReservation declined = current.withStatus(VenueReservation.BookingStatus.DECLINED, reason);
         reservations.update(declined);
         return declined;
     }

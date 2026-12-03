@@ -1,8 +1,6 @@
 package drawn.service.payment;
 
 import drawn.model.event.Event;
-import drawn.model.payment.PaymentPurpose;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.payment.PaymentTransaction;
 import drawn.model.user.Customer;
 import drawn.storage.EventRepository;
@@ -38,20 +36,20 @@ public final class OrganizerEarningsService {
             if (eventById.containsKey(purchase.eventId())) purchaseById.putIfAbsent(purchase.id(), purchase);
         List<PaymentTransaction> history = payments.findAll();
         Set<String> refunded = new HashSet<>();
-        for (PaymentTransaction tx : history) if (tx.purpose() == PaymentPurpose.TICKET_RESERVATION
-                && tx.status() == PaymentStatus.REFUNDED) refunded.add(tx.referenceId());
+        for (PaymentTransaction tx : history) if (tx.purpose() == PaymentTransaction.Purpose.TICKET_RESERVATION
+                && tx.status() == PaymentTransaction.Status.REFUNDED) refunded.add(tx.referenceId());
         Set<String> counted = new HashSet<>();
         BigDecimal gross = BigDecimal.ZERO.setScale(2);
         int sold = 0, verified = 0;
         for (PaymentTransaction tx : history) {
-            if (tx.purpose() != PaymentPurpose.TICKET_RESERVATION
-                    || (tx.status() != PaymentStatus.PAID && tx.status() != PaymentStatus.VERIFIED)
+            if (tx.purpose() != PaymentTransaction.Purpose.TICKET_RESERVATION
+                    || (tx.status() != PaymentTransaction.Status.PAID && tx.status() != PaymentTransaction.Status.VERIFIED)
                     || refunded.contains(tx.referenceId())) continue;
             TicketRepository.Purchase purchase = purchaseById.get(tx.referenceId());
             if (purchase == null || !purchase.purchaserId().equals(tx.customerId())) continue;
             Event event = eventById.get(purchase.eventId());
-            if (event == null || event.purpose() != drawn.model.event.EventPurpose.TICKETED_EVENT
-                    || event.approvalStatus() != drawn.model.event.EventApprovalStatus.PUBLISHED) continue;
+            if (event == null || event.purpose() != drawn.model.event.Event.Purpose.TICKETED_EVENT
+                    || event.approvalStatus() != drawn.model.event.Event.ApprovalStatus.PUBLISHED) continue;
             if (tx.amount().compareTo(purchase.amount()) != 0 || !counted.add(tx.referenceId())) continue;
             gross = gross.add(tx.amount().setScale(2, RoundingMode.HALF_UP));
             sold = Math.addExact(sold, purchase.quantity());
@@ -61,4 +59,21 @@ public final class OrganizerEarningsService {
         return new OrganizerEarnings(gross, commission, gross.subtract(commission), sold, verified);
     }
 
-}
+    public record OrganizerEarnings(BigDecimal grossTicketRevenue, BigDecimal platformCommission,
+                                    BigDecimal netEarnings, int ticketsSold, int verifiedTransactions) { }
+
+    /** Central platform commission configuration, expressed as a percentage (0–100). */
+    public static final class CommissionPolicy {
+        private final BigDecimal percent;
+        public CommissionPolicy(BigDecimal percent) {
+            if (percent == null || percent.signum() < 0 || percent.compareTo(new BigDecimal("100")) > 0)
+                throw new IllegalArgumentException("Commission must be between 0 and 100 percent.");
+            this.percent = percent.stripTrailingZeros();
+        }
+        public BigDecimal percent() { return percent; }
+        public static CommissionPolicy configured() {
+            String configured = System.getProperty("drawn.commission.percent", "10");
+            try { return new CommissionPolicy(new BigDecimal(configured)); }
+            catch (NumberFormatException ex) { throw new IllegalArgumentException("Invalid drawn.commission.percent setting.", ex); }
+        }
+    }}

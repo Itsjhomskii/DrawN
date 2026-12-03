@@ -1,17 +1,13 @@
 package drawn.service.customer;
 
-import drawn.model.event.BookingStatus;
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
 import drawn.model.event.EventDraft;
-import drawn.model.event.EventPurpose;
-import drawn.model.event.EventVisibility;
-import drawn.model.event.ReservationPricing;
 import drawn.model.event.TicketCategory;
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.ticket.TicketType;
 import drawn.model.user.Customer;
 import drawn.service.event.EventPublishingService;
@@ -73,7 +69,7 @@ public final class CustomerWorkflowService {
 
     // ---- Venues & reservations ----
 
-    public static List<Venue> compatibleVenues(EventPurpose purpose) {
+    public static List<Venue> compatibleVenues(Event.Purpose purpose) {
         return VenueCatalog.all().stream().filter(venue -> venue.supports(purpose)).toList();
     }
 
@@ -81,7 +77,7 @@ public final class CustomerWorkflowService {
         return VenueCatalog.all().stream().filter(v -> v.name().equals(name)).findFirst();
     }
 
-    public static BigDecimal reservationQuote(Venue venue, LocalTime start, LocalTime end, ReservationPricing pricing) {
+    public static BigDecimal reservationQuote(Venue venue, LocalTime start, LocalTime end, VenueReservation.Pricing pricing) {
         return switch (pricing) {
             case HALF_DAY_MORNING -> venue.morningRate();
             case HALF_DAY_AFTERNOON -> venue.afternoonRate();
@@ -106,7 +102,7 @@ public final class CustomerWorkflowService {
 
     /** Validates the schedule and wallet balance, then returns the amount due. Nothing is saved. */
     public BigDecimal quoteVenueRequest(AccountStore.Account account, Venue venue, LocalTime start, LocalTime end,
-                                        ReservationPricing pricing) {
+                                        VenueReservation.Pricing pricing) {
         ReservationService.validatePricing(start, end, pricing);
         BigDecimal quote = reservationQuote(venue, start, end, pricing);
         if (account.getWalletBalance().compareTo(quote) < 0)
@@ -116,7 +112,7 @@ public final class CustomerWorkflowService {
 
     /** Creates the reservation request and pays for it in full from the wallet. */
     public VenueReservation requestAndPayVenue(Customer customer, AccountStore.Account account, Venue venue, LocalDate date,
-                                               LocalTime start, LocalTime end, ReservationPricing pricing) throws IOException {
+                                               LocalTime start, LocalTime end, VenueReservation.Pricing pricing) throws IOException {
         VenueReservation reservation = reservationService.request(customer, venue, date, start, end, pricing);
         try {
             return paymentService.payVenue(customer, account, reservation.id());
@@ -124,7 +120,7 @@ public final class CustomerWorkflowService {
             // If no financial record was written, remove the just-created unpaid request.
             // Otherwise leave it for the journal recovery path instead of losing the payment.
             VenueReservation current = reservationRepository.findById(reservation.id());
-            if (current.paymentStatus() == PaymentStatus.UNPAID
+            if (current.paymentStatus() == PaymentTransaction.Status.UNPAID
                     && !accounts.hasWalletTransaction(account.getId(), "PAYMENT:venue:" + reservation.id()))
                 reservationRepository.delete(reservation.id());
             throw paymentFailure;
@@ -132,8 +128,8 @@ public final class CustomerWorkflowService {
     }
 
     public List<VenueReservation> activeReservations(Customer customer) throws IOException {
-        return reservationService.forCustomer(customer).stream().filter(reservation -> reservation.status() != BookingStatus.CANCELLED
-                && reservation.status() != BookingStatus.DECLINED && reservation.status() != BookingStatus.EXPIRED).toList();
+        return reservationService.forCustomer(customer).stream().filter(reservation -> reservation.status() != VenueReservation.BookingStatus.CANCELLED
+                && reservation.status() != VenueReservation.BookingStatus.DECLINED && reservation.status() != VenueReservation.BookingStatus.EXPIRED).toList();
     }
 
     public List<VenueReservation> unlinkedReservations(Customer customer) throws IOException {
@@ -143,8 +139,8 @@ public final class CustomerWorkflowService {
     /** Approved, paid reservations that do not have an event yet. */
     public List<VenueReservation> reservationsReadyForEvent(Customer customer) throws IOException {
         return reservationService.forCustomer(customer).stream()
-                .filter(r -> (r.status() == BookingStatus.APPROVED || r.status() == BookingStatus.CONFIRMED)
-                        && r.paymentStatus() == PaymentStatus.PAID
+                .filter(r -> (r.status() == VenueReservation.BookingStatus.APPROVED || r.status() == VenueReservation.BookingStatus.CONFIRMED)
+                        && r.paymentStatus() == PaymentTransaction.Status.PAID
                         && r.eventId().isBlank()).toList();
     }
 
@@ -156,14 +152,14 @@ public final class CustomerWorkflowService {
 
     public List<Event> activeEvents(Customer customer) throws IOException {
         return eventService.eventsFor(customer).stream()
-                .filter(event -> event.approvalStatus() != EventApprovalStatus.CANCELLED).toList();
+                .filter(event -> event.approvalStatus() != Event.ApprovalStatus.CANCELLED).toList();
     }
 
     public List<Event> privateEvents(String keyword) throws IOException {
         LocalDateTime now = LocalDateTime.now();
         eventRepository.archiveCompletedEvents(now);
         return eventRepository.findAll().stream().filter(event -> event.approvalStatus()
-                        == EventApprovalStatus.PUBLISHED && event.visibility() == EventVisibility.PRIVATE)
+                        == Event.ApprovalStatus.PUBLISHED && event.visibility() == Event.Visibility.PRIVATE)
                 .filter(event -> event.date().atTime(event.endTime()).isAfter(now))
                 .filter(event -> {
                     try { return privateEventAccess.matches(event.id(), keyword); }
@@ -175,9 +171,9 @@ public final class CustomerWorkflowService {
     public boolean reservePrivateEventSpot(Customer customer, String eventId, String keyword) throws IOException {
         Event event = eventRepository.findAll().stream().filter(candidate -> candidate.id().equals(eventId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Private event not found."));
-        if (event.approvalStatus() != EventApprovalStatus.PUBLISHED || event.visibility() != EventVisibility.PRIVATE)
+        if (event.approvalStatus() != Event.ApprovalStatus.PUBLISHED || event.visibility() != Event.Visibility.PRIVATE)
             throw new IllegalArgumentException("Only published private events can accept reservations.");
-        if (event.purpose() != EventPurpose.SOCIAL_GATHERING)
+        if (event.purpose() != Event.Purpose.SOCIAL_GATHERING)
             throw new IllegalArgumentException("Private ticketed events require a ticket purchase; RSVP is only available for social events.");
         if (event.organizerId().equals(customer.getId()))
             throw new IllegalArgumentException("You cannot reserve a spot at your own event.");
@@ -192,8 +188,8 @@ public final class CustomerWorkflowService {
     public boolean rsvpPublicEvent(Customer customer, String eventId) throws IOException {
         Event event = eventRepository.findAll().stream().filter(candidate -> candidate.id().equals(eventId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Event not found."));
-        if (event.approvalStatus() != EventApprovalStatus.PUBLISHED || event.visibility() != EventVisibility.PUBLIC
-                || event.purpose() != EventPurpose.SOCIAL_GATHERING)
+        if (event.approvalStatus() != Event.ApprovalStatus.PUBLISHED || event.visibility() != Event.Visibility.PUBLIC
+                || event.purpose() != Event.Purpose.SOCIAL_GATHERING)
             throw new IllegalArgumentException("RSVP is available for published public non-ticketed events.");
         if (event.organizerId().equals(customer.getId()))
             throw new IllegalArgumentException("You cannot RSVP to your own event.");
@@ -226,7 +222,7 @@ public final class CustomerWorkflowService {
     }
 
     /** The catalog venue behind a reservation, checked against the chosen event purpose. */
-    public static Venue reservedVenue(VenueReservation reservation, EventPurpose purpose) {
+    public static Venue reservedVenue(VenueReservation reservation, Event.Purpose purpose) {
         Venue venue = venueNamed(reservation.venueName())
                 .orElseThrow(() -> new IllegalArgumentException("Reserved venue details are unavailable."));
         if (!venue.supports(purpose)) throw new IllegalArgumentException("Selected reservation venue does not support this event purpose.");
@@ -244,8 +240,8 @@ public final class CustomerWorkflowService {
         Event saved = null;
         try {
             saved = eventService.createPublishedForApprovedReservation(customer, draft, reservation.id());
-            if (draft.visibility() == EventVisibility.PRIVATE) privateEventAccess.save(saved.id(), privateKeyword);
-            if (draft.purpose() == EventPurpose.TICKETED_EVENT) {
+            if (draft.visibility() == Event.Visibility.PRIVATE) privateEventAccess.save(saved.id(), privateKeyword);
+            if (draft.purpose() == Event.Purpose.TICKETED_EVENT) {
                 String eventId = saved.id();
                 LocalDateTime defaultStart = LocalDateTime.now().withSecond(0).withNano(0);
                 LocalDateTime defaultDeadline = reservation.date().atTime(reservation.startTime()).minusMinutes(1);
@@ -273,27 +269,27 @@ public final class CustomerWorkflowService {
                                     List<TicketType> ticketTypes, String privateKeyword) throws IOException {
         Event existing = eventService.eventsFor(customer).stream().filter(event -> event.id().equals(eventId))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Event not found for this account."));
-        if (existing.approvalStatus() != EventApprovalStatus.PUBLISHED)
+        if (existing.approvalStatus() != Event.ApprovalStatus.PUBLISHED)
             throw new IllegalArgumentException("Only a published event can be edited here.");
         if (!existing.date().atTime(existing.endTime()).isAfter(LocalDateTime.now()))
             throw new IllegalArgumentException("Completed events can no longer be edited.");
         if (draft.purpose() != existing.purpose())
             throw new IllegalArgumentException("Event purpose cannot be changed after publication.");
-        if (draft.visibility() == EventVisibility.PRIVATE && (privateKeyword == null || privateKeyword.isBlank()))
+        if (draft.visibility() == Event.Visibility.PRIVATE && (privateKeyword == null || privateKeyword.isBlank()))
             throw new IllegalArgumentException("Private event keyword is required.");
         eventService.validateConfiguredEvent(customer, eventId, draft);
-        if (existing.purpose() == EventPurpose.TICKETED_EVENT) {
+        if (existing.purpose() == Event.Purpose.TICKETED_EVENT) {
             List<TicketType> before = publishingService.ticketTypes(eventId);
             if (!before.equals(ticketTypes)) publishingService.configureTickets(customer, eventId, ticketTypes);
         }
         Event updated = eventService.editConfiguredEvent(customer, eventId, draft);
-        if (updated.visibility() == EventVisibility.PRIVATE) privateEventAccess.save(eventId, privateKeyword);
+        if (updated.visibility() == Event.Visibility.PRIVATE) privateEventAccess.save(eventId, privateKeyword);
         else privateEventAccess.delete(eventId);
         return updated;
     }
 
-    public static String displayPurpose(EventPurpose purpose) {
-        return purpose == EventPurpose.SOCIAL_GATHERING ? "Social Gathering" : "Commercial / Ticketed Event";
+    public static String displayPurpose(Event.Purpose purpose) {
+        return purpose == Event.Purpose.SOCIAL_GATHERING ? "Social Gathering" : "Commercial / Ticketed Event";
     }
 
     // ---- Tickets ----

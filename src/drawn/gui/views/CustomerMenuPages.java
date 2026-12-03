@@ -1,9 +1,16 @@
 package drawn.gui.views;
 
+import drawn.model.payment.PaymentTransaction;
+
+import drawn.model.event.VenueReservation;
+
+import drawn.model.event.Venue;
+
+import drawn.model.event.Event;
+
 import drawn.gui.AppServices;
 import drawn.gui.AppSession;
 import drawn.model.event.*;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.ticket.TicketType;
 import drawn.service.event.ReservationService;
 import drawn.storage.AccountStore;
@@ -76,8 +83,8 @@ final class CustomerMenuPages {
     void createEvent() {
         try {
             List<VenueReservation> eligible = services.reservationService().forCustomer(session.customer()).stream()
-                    .filter(r -> (r.status() == BookingStatus.APPROVED || r.status() == BookingStatus.CONFIRMED)
-                            && r.paymentStatus() == PaymentStatus.PAID && r.eventId().isBlank()).toList();
+                    .filter(r -> (r.status() == VenueReservation.BookingStatus.APPROVED || r.status() == VenueReservation.BookingStatus.CONFIRMED)
+                            && r.paymentStatus() == PaymentTransaction.Status.PAID && r.eventId().isBlank()).toList();
             if (eligible.isEmpty()) {
                 info("No approved, paid venue reservation is ready yet. Request and pay for a venue, then wait for administrator approval.");
                 navigate.accept("Venue Reservations");
@@ -89,7 +96,7 @@ final class CustomerMenuPages {
 
     private Node exploreEvents() throws IOException {
         List<Event> owned = services.eventService().eventsFor(session.customer()).stream()
-                .filter(event -> event.approvalStatus() == EventApprovalStatus.PUBLISHED).toList();
+                .filter(event -> event.approvalStatus() == Event.ApprovalStatus.PUBLISHED).toList();
         java.util.Set<String> ownedIds = owned.stream().map(Event::id).collect(java.util.stream.Collectors.toSet());
         List<Event> publicEvents = services.publishing().publishedEvents().stream()
                 .filter(event -> !ownedIds.contains(event.id())).toList();
@@ -166,10 +173,10 @@ final class CustomerMenuPages {
                         || event.venue().name().toLowerCase(java.util.Locale.ROOT).contains(query);
                 boolean matchesCategory = switch (category) {
                     case "Upcoming" -> !event.date().isBefore(LocalDate.now());
-                    case "Concerts" -> event.type() == EventType.CONCERT;
-                    case "Parties" -> event.type() == EventType.PARTY;
-                    case "Seminars" -> event.type() == EventType.SEMINAR;
-                    case "Other" -> event.type() == EventType.OTHER;
+                    case "Concerts" -> event.type() == Event.Type.CONCERT;
+                    case "Parties" -> event.type() == Event.Type.PARTY;
+                    case "Seminars" -> event.type() == Event.Type.SEMINAR;
+                    case "Other" -> event.type() == Event.Type.OTHER;
                     default -> true;
                 };
                 return matchesQuery && matchesCategory;
@@ -273,9 +280,9 @@ final class CustomerMenuPages {
         Runnable refresh = () -> {
             String query = search.getText() == null ? "" : search.getText().trim().toLowerCase(java.util.Locale.ROOT);
             String selectedCategory = category.getValue();
-            EventPurpose selectedPurpose = switch (eligibility.getValue() == null ? "" : eligibility.getValue()) {
-                case "Social gathering" -> EventPurpose.SOCIAL_GATHERING;
-                case "Ticketed event" -> EventPurpose.TICKETED_EVENT;
+            Event.Purpose selectedPurpose = switch (eligibility.getValue() == null ? "" : eligibility.getValue()) {
+                case "Social gathering" -> Event.Purpose.SOCIAL_GATHERING;
+                case "Ticketed event" -> Event.Purpose.TICKETED_EVENT;
                 default -> null;
             };
             List<Venue> matches = catalog.stream()
@@ -304,7 +311,7 @@ final class CustomerMenuPages {
         card.getStyleClass().addAll("venue-card", "editorial-card", "event-card");
         card.setMinWidth(220);
         card.setMaxWidth(Double.MAX_VALUE);
-        card.getChildren().addAll(venuePlaceholder(venue, "venue-image"),
+        card.getChildren().addAll(venuePhoto(venue, false),
                 new Label(CustomerText.words(VenueCatalog.categoryOf(venue))), title(venue.name()),
                 body(supportedEvents(venue)),
                 body((venue.capacity() == Integer.MAX_VALUE ? "Capacity not specified" : "Up to " + venue.capacity() + " guests")
@@ -318,7 +325,7 @@ final class CustomerMenuPages {
         actions.setAlignment(Pos.CENTER_LEFT);
         actions.getStyleClass().add("venue-card-actions");
         equalActionWidths(actions);
-        card.getChildren().add(actions);
+        addBottomActions(card, actions);
         card.setOnMouseClicked(event -> {
             if (!(event.getTarget() instanceof Button)) showVenueDetails(venue);
         });
@@ -414,35 +421,132 @@ final class CustomerMenuPages {
         frame.setAlignment(Pos.CENTER);
         frame.getStyleClass().addAll("venue-image", "venue-detail-image");
         frame.setMinHeight(240);
-        frame.prefHeightProperty().bind(frame.widthProperty().multiply(0.72));
-
-        String slug = venue.name().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
-        java.net.URL asset = CustomerMenuPages.class.getResource("/drawn/gui/images/venues/" + slug + ".jpg");
-        if (asset == null) asset = CustomerMenuPages.class.getResource("/drawn/gui/images/venues/" + slug + ".png");
-        if (asset != null) {
-            Image image = new Image(asset.toExternalForm(), true);
-            ImageView photo = new ImageView(image);
-            photo.setPreserveRatio(true);
-            photo.setSmooth(true);
-            photo.fitWidthProperty().bind(frame.widthProperty());
-            photo.fitHeightProperty().bind(frame.heightProperty());
-            image.progressProperty().addListener((o, previousProgress, progress) -> {
-                if (progress.doubleValue() >= 1 && !image.isError()) {
-                    frame.getChildren().add(0, photo);
-                    placeholder.setVisible(false);
-                }
-            });
-            if (image.getProgress() >= 1 && !image.isError()) {
-                frame.getChildren().add(0, photo);
-                placeholder.setVisible(false);
-            }
-        }
+        frame.prefHeightProperty().bind(frame.widthProperty().multiply(1.2));
+        addVenuePhoto(frame, venue, true);
         Rectangle clip = new Rectangle();
         clip.widthProperty().bind(frame.widthProperty());
         clip.heightProperty().bind(frame.heightProperty());
         clip.setArcWidth(18); clip.setArcHeight(18);
         frame.setClip(clip);
         return frame;
+    }
+
+    private static StackPane venuePhoto(Venue venue, boolean portrait) {
+        Label placeholder = new Label(CustomerText.words(VenueCatalog.categoryOf(venue)).toUpperCase(java.util.Locale.ROOT));
+        placeholder.getStyleClass().add("venue-placeholder-label");
+        StackPane frame = new StackPane(placeholder);
+        frame.setAlignment(Pos.CENTER);
+        frame.getStyleClass().add("venue-image");
+        addVenuePhoto(frame, venue, portrait);
+        Rectangle clip = new Rectangle();
+        clip.widthProperty().bind(frame.widthProperty());
+        clip.heightProperty().bind(frame.heightProperty());
+        clip.setArcWidth(18); clip.setArcHeight(18);
+        frame.setClip(clip);
+        return frame;
+    }
+
+    private static void addVenuePhoto(StackPane frame, Venue venue, boolean portrait) {
+        Label placeholder = (Label) frame.getChildren().get(0);
+        String key = venueImageKey(venue);
+        if (key == null) return;
+        String orientation = portrait ? "Portrait" : "Landscape";
+        java.net.URL asset = CustomerMenuPages.class.getResource(
+                "/drawn/gui/images/" + key + "-" + orientation + ".jpg");
+        if (asset == null) {
+            placeholder.setText("Image unavailable");
+            return;
+        }
+        // These are bundled local venue assets. Load them before showing the
+        // frame so it never gets stuck on its placeholder waiting for a loader.
+        Image image = new Image(asset.toExternalForm());
+        if (image.isError() || image.getWidth() <= 0 || image.getHeight() <= 0) {
+            placeholder.setText("Image unavailable");
+            return;
+        }
+        PhotoFocus focus = venuePhotoFocus(key, portrait);
+        ImageView photo = new ImageView(image);
+        // Keep intrinsic image dimensions out of StackPane sizing. The page
+        // layout determines this frame; the photo only paints inside it.
+        photo.setManaged(false);
+        photo.setPreserveRatio(false);
+        photo.setSmooth(true);
+        final double frameInset = 2;
+        Runnable cropToFrame = () -> {
+            double photoWidth = Math.max(0, frame.getWidth() - frameInset * 2);
+            double photoHeight = Math.max(0, frame.getHeight() - frameInset * 2);
+            photo.setFitWidth(photoWidth);
+            photo.setFitHeight(photoHeight);
+            photo.relocate(frameInset, frameInset);
+            cropVenueImage(photo, image, photoWidth, photoHeight, focus);
+        };
+        frame.widthProperty().addListener((o, oldWidth, newWidth) -> cropToFrame.run());
+        frame.heightProperty().addListener((o, oldHeight, newHeight) -> cropToFrame.run());
+        cropToFrame.run();
+        frame.getChildren().add(0, photo);
+        placeholder.setVisible(false);
+    }
+
+    private static void cropVenueImage(ImageView photo, Image image, double width, double height, PhotoFocus focus) {
+        if (image.getWidth() <= 0 || image.getHeight() <= 0 || width <= 0 || height <= 0) return;
+        double sourceRatio = image.getWidth() / image.getHeight();
+        double targetRatio = width / height;
+        double baseWidth = image.getWidth();
+        double baseHeight = image.getHeight();
+        if (sourceRatio > targetRatio) baseWidth = image.getHeight() * targetRatio;
+        else baseHeight = image.getWidth() / targetRatio;
+        double cropWidth = baseWidth / focus.zoom();
+        double cropHeight = baseHeight / focus.zoom();
+        double cropX = Math.max(0, Math.min(image.getWidth() - cropWidth,
+                focus.x() * image.getWidth() - cropWidth / 2));
+        double cropY = Math.max(0, Math.min(image.getHeight() - cropHeight,
+                focus.y() * image.getHeight() - cropHeight / 2));
+        photo.setViewport(new javafx.geometry.Rectangle2D(
+                cropX,
+                cropY,
+                cropWidth,
+                cropHeight));
+    }
+
+    private static PhotoFocus venuePhotoFocus(String key, boolean portrait) {
+        if (portrait) return switch (key) {
+            case "Seda-Atria" -> new PhotoFocus(0.55, 0.22, 1.12);
+            case "Richmonde" -> new PhotoFocus(0.52, 0.12, 1.12);
+            case "ParkInn" -> new PhotoFocus(0.50, 0.12, 1.06);
+            case "Marriott" -> new PhotoFocus(0.50, 0.76, 1.08);
+            case "Muelle" -> new PhotoFocus(0.50, 0.20, 1.16);
+            case "Protagonist" -> new PhotoFocus(0.50, 0.20, 1.10);
+            case "Westown" -> new PhotoFocus(0.54, 0.20, 1.08);
+            default -> new PhotoFocus(0.50, 0.42, 1.0);
+        };
+        return switch (key) {
+            case "Seda-Atria" -> new PhotoFocus(0.60, 0.42, 1.55);
+            case "Richmonde" -> new PhotoFocus(0.61, 0.34, 1.45);
+            case "ParkInn" -> new PhotoFocus(0.54, 0.38, 1.55);
+            case "Marriott" -> new PhotoFocus(0.34, 0.69, 1.45);
+            case "Muelle" -> new PhotoFocus(0.36, 0.27, 1.50);
+            case "Protagonist" -> new PhotoFocus(0.52, 0.22, 1.35);
+            case "Westown" -> new PhotoFocus(0.52, 0.25, 1.30);
+            default -> new PhotoFocus(0.50, 0.50, 1.0);
+        };
+    }
+
+    private record PhotoFocus(double x, double y, double zoom) { }
+
+    private static String venueImageKey(Venue venue) {
+        return switch (venue.name()) {
+            case "Seda Atria" -> "Seda-Atria";
+            case "Richmonde Hotel Iloilo" -> "Richmonde";
+            case "Park Inn by Radisson Iloilo" -> "ParkInn";
+            case "Courtyard by Marriott Iloilo" -> "Marriott";
+            case "Protagonist Cafe and Cocktail Lounge" -> "Protagonist";
+            case "Muelle Deli and Restaurant, Iloilo City" -> "Muelle";
+            case "The Veranda at MO2 Westown Hotel" -> "Westown";
+            case "Sol y Mar Family Beach Resort" -> "Solymar";
+            case "Solina Beach and Nature Resort" -> "Solina";
+            case "Iloilo Convention Center (iCon)" -> "Icon";
+            default -> null;
+        };
     }
 
     private static String googleMapsSearchUrl(Venue venue) {
@@ -457,18 +561,9 @@ final class CustomerMenuPages {
         catch (Exception ex) { Ui.error("Could not open Google Maps", "Open this link in your browser: " + url); }
     }
 
-    private static VBox venuePlaceholder(Venue venue, String style) {
-        Label mark = new Label(CustomerText.words(VenueCatalog.categoryOf(venue)).toUpperCase(java.util.Locale.ROOT));
-        mark.getStyleClass().add("venue-placeholder-label");
-        VBox image = new VBox(mark);
-        image.setAlignment(Pos.CENTER);
-        image.getStyleClass().addAll("venue-image", style);
-        return image;
-    }
-
     private static String supportedEvents(Venue venue) {
-        return venue.type() == VenueType.BOTH ? "Social gatherings  •  Ticketed events"
-                : venue.type() == VenueType.COMMERCIAL ? "Ticketed events" : "Social gatherings";
+        return venue.type() == Venue.Type.BOTH ? "Social gatherings  •  Ticketed events"
+                : venue.type() == Venue.Type.COMMERCIAL ? "Ticketed events" : "Social gatherings";
     }
 
     private static Label sectionHeading(String text) {
@@ -480,8 +575,11 @@ final class CustomerMenuPages {
         if (width <= 0) return;
         int columns = width >= 560 ? 2 : 1;
         double cardWidth = Math.max(220, (width - (columns - 1) * cards.getHgap()) / columns - 8);
-        cards.getChildren().stream().filter(VBox.class::isInstance).map(VBox.class::cast)
-                .forEach(card -> card.setPrefWidth(cardWidth));
+        List<VBox> venueCards = cards.getChildren().stream().filter(VBox.class::isInstance).map(VBox.class::cast).toList();
+        venueCards.forEach(card -> { card.setPrefWidth(cardWidth); card.setPrefHeight(Region.USE_COMPUTED_SIZE); card.applyCss(); });
+        double cardHeight = venueCards.stream().mapToDouble(card -> Math.max(card.minHeight(cardWidth), card.prefHeight(cardWidth)))
+                .max().orElse(350);
+        venueCards.forEach(card -> card.setPrefHeight(cardHeight));
     }
 
     private static void resizeCards(FlowPane cards) {
@@ -489,8 +587,18 @@ final class CustomerMenuPages {
         if (width <= 0) return;
         int columns = width >= 560 ? 2 : 1;
         double cardWidth = Math.max(220, (width - (columns - 1) * cards.getHgap() - 8) / columns);
-        cards.getChildren().stream().filter(VBox.class::isInstance).map(VBox.class::cast)
-                .forEach(card -> card.setPrefWidth(cardWidth));
+        List<VBox> eventCards = cards.getChildren().stream().filter(VBox.class::isInstance).map(VBox.class::cast).toList();
+        eventCards.forEach(card -> { card.setPrefWidth(cardWidth); card.setPrefHeight(Region.USE_COMPUTED_SIZE); card.applyCss(); });
+        double cardHeight = eventCards.stream().mapToDouble(card -> Math.max(card.minHeight(cardWidth), card.prefHeight(cardWidth)))
+                .max().orElse(230);
+        eventCards.forEach(card -> card.setPrefHeight(cardHeight));
+    }
+
+    private static void addBottomActions(VBox card, Node actions) {
+        Region spacer = new Region();
+        spacer.setMinHeight(0);
+        VBox.setVgrow(spacer, Priority.ALWAYS);
+        card.getChildren().addAll(spacer, actions);
     }
 
     private static StartingRate startingRate(Venue venue) {
@@ -506,7 +614,7 @@ final class CustomerMenuPages {
 
     private Node myEvents() throws IOException {
         List<Event> events = services.eventService().eventsFor(session.customer()).stream()
-                .filter(e -> e.approvalStatus() != EventApprovalStatus.CANCELLED).toList();
+                .filter(e -> e.approvalStatus() != Event.ApprovalStatus.CANCELLED).toList();
         List<VenueReservation> reservations = services.reservationService().forCustomer(session.customer());
         VBox content = new VBox(14, title("My Events"), body("Events created from your approved venue reservations."));
         Button create = primary("Create Event", () -> createEvent()); content.getChildren().add(create);
@@ -537,7 +645,7 @@ final class CustomerMenuPages {
                     body("Fee: ₱" + money(r.cost()) + " • Reservation: " + CustomerText.bookingStatus(r.status()) + " • Payment: " + CustomerText.words(r.paymentStatus())));
             if (!r.eventId().isBlank()) card.getChildren().add(body("Linked event: " + r.eventId()));
             if (!r.declineReason().isBlank()) card.getChildren().add(body("Reason: " + r.declineReason()));
-            if (r.status() != BookingStatus.CANCELLED && r.status() != BookingStatus.DECLINED && r.status() != BookingStatus.EXPIRED)
+            if (r.status() != VenueReservation.BookingStatus.CANCELLED && r.status() != VenueReservation.BookingStatus.DECLINED && r.status() != VenueReservation.BookingStatus.EXPIRED)
                 card.getChildren().add(secondary("Cancel Reservation", () -> cancelReservation(r)));
             content.getChildren().add(card);
         }
@@ -588,7 +696,7 @@ final class CustomerMenuPages {
         VBox card = dataCard();
         card.getChildren().addAll(title(event.name()), body(CustomerText.words(event.type()) + " • " + event.date() + " • " + CustomerText.time(event.startTime()) + "–" + CustomerText.time(event.endTime())),
                 body("Venue: " + event.venue().name()), body(event.description()));
-        if (event.purpose() == EventPurpose.TICKETED_EVENT) {
+        if (event.purpose() == Event.Purpose.TICKETED_EVENT) {
             try {
                 List<TicketType> types = services.publishing().ticketTypes(event.id());
                 for (TicketType type : types) card.getChildren().add(body(type.name() + " • ₱" + money(type.price()) + " • " + type.remaining() + " available"));
@@ -602,21 +710,24 @@ final class CustomerMenuPages {
             actions.getChildren().addAll(secondary("Edit Event", () -> new EditEventDialog(services, session, event,
                             () -> navigate.accept("Explore Events")).show()),
                     danger("Cancel Event", () -> cancelEvent(event)));
-        } else if (event.visibility() == EventVisibility.PRIVATE && invitationKeyword != null) {
-            if (event.purpose() == EventPurpose.TICKETED_EVENT) {
-                Button buy = primary("Buy Tickets", () -> new TicketPurchaseDialog(event, services, session,
-                        () -> loadPrivateEvents(invitationKeyword, privateResults)).show());
-                buy.setId("private-event-buy-" + event.id().replaceAll("[^A-Za-z0-9_-]", "-"));
-                actions.getChildren().add(buy);
-            } else {
-                actions.getChildren().add(rsvpButton(event, invitationKeyword));
-            }
-        } else if (event.visibility() == EventVisibility.PUBLIC && event.purpose() == EventPurpose.SOCIAL_GATHERING) {
+        } else if (event.purpose() == Event.Purpose.TICKETED_EVENT
+                && (event.visibility() == Event.Visibility.PUBLIC || invitationKeyword != null)) {
+            Button buy = primary("Buy Tickets", () -> new TicketPurchaseDialog(event, services, session,
+                    () -> {
+                        if (invitationKeyword != null) loadPrivateEvents(invitationKeyword, privateResults);
+                        else navigate.accept("Explore Events");
+                    }).show());
+            buy.setId((invitationKeyword == null ? "public-event-buy-" : "private-event-buy-")
+                    + event.id().replaceAll("[^A-Za-z0-9_-]", "-"));
+            actions.getChildren().add(buy);
+        } else if (event.visibility() == Event.Visibility.PRIVATE && invitationKeyword != null) {
+            actions.getChildren().add(rsvpButton(event, invitationKeyword));
+        } else if (event.visibility() == Event.Visibility.PUBLIC && event.purpose() == Event.Purpose.SOCIAL_GATHERING) {
             actions.getChildren().add(rsvpButton(event, null));
         }
         actions.getStyleClass().add("event-card-actions");
         equalActionWidths(actions);
-        card.getChildren().add(actions);
+        addBottomActions(card, actions);
         return card;
     }
 
@@ -658,13 +769,13 @@ final class CustomerMenuPages {
         Dialog<ButtonType> dialog = new Dialog<>(); dialog.setTitle("Request a venue");
         ButtonType submit = new ButtonType("Review and Pay", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(submit, ButtonType.CANCEL);
-        ComboBox<EventPurpose> purpose = new ComboBox<>();
-        purpose.getItems().setAll(java.util.Arrays.stream(EventPurpose.values()).filter(selectedVenue::supports).toList());
+        ComboBox<Event.Purpose> purpose = new ComboBox<>();
+        purpose.getItems().setAll(java.util.Arrays.stream(Event.Purpose.values()).filter(selectedVenue::supports).toList());
         purpose.setConverter(converter(CustomerText::words)); purpose.getSelectionModel().selectFirst();
         VBox selectedVenueSummary = new VBox(4, title(selectedVenue.name()),
                 body(CustomerText.words(VenueCatalog.categoryOf(selectedVenue)) + " • "
-                        + (selectedVenue.type() == VenueType.BOTH ? "Social and ticketed events"
-                        : selectedVenue.type() == VenueType.COMMERCIAL ? "Ticketed events" : "Social gatherings")),
+                        + (selectedVenue.type() == Venue.Type.BOTH ? "Social and ticketed events"
+                        : selectedVenue.type() == Venue.Type.COMMERCIAL ? "Ticketed events" : "Social gatherings")),
                 body("Capacity: " + (selectedVenue.capacity() == Integer.MAX_VALUE ? "Not specified" : selectedVenue.capacity() + " guests")));
         DatePicker date = new DatePicker(LocalDate.now().plusDays(1)); date.setDayCellFactory(picker -> new DateCell() { @Override public void updateItem(LocalDate d, boolean empty) { super.updateItem(d,empty); setDisable(empty || d.isBefore(LocalDate.now())); }});
         TimeInput start = new TimeInput("10:00", "AM"), end = new TimeInput("12:00", "PM");
@@ -672,13 +783,13 @@ final class CustomerMenuPages {
         HBox endRow = new HBox(12, label("End time"), end);
         startRow.setAlignment(Pos.CENTER_LEFT);
         endRow.setAlignment(Pos.CENTER_LEFT);
-        ComboBox<ReservationPricing> pricing = new ComboBox<>(); pricing.getItems().setAll(ReservationPricing.values()); pricing.setConverter(converter(CustomerText::words)); pricing.getSelectionModel().selectFirst();
+        ComboBox<VenueReservation.Pricing> pricing = new ComboBox<>(); pricing.getItems().setAll(VenueReservation.Pricing.values()); pricing.setConverter(converter(CustomerText::words)); pricing.getSelectionModel().selectFirst();
         GridPane fields = formGrid();
         fields.addRow(0,label("Event purpose"),purpose); fields.addRow(1,label("Selected venue"),selectedVenueSummary); fields.addRow(2,label("Date"),date);
         Label pricingLabel = label("Pricing");
         Label total = title(""); Label error = AuthenticationFormSupport.errorLabel();
         Runnable updateTimeRows = () -> {
-            boolean hourly = pricing.getValue() == ReservationPricing.HOURLY;
+            boolean hourly = pricing.getValue() == VenueReservation.Pricing.HOURLY;
             // Remove the complete time rows for half-day bookings, including their labels
             // and GridPane row gaps. Merely hiding the inputs leaves empty-looking rows.
             fields.getChildren().removeAll(startRow, endRow, pricingLabel, pricing, total, error);
@@ -733,14 +844,14 @@ final class CustomerMenuPages {
         ComboBox<VenueReservation> reservation=new ComboBox<>();reservation.getItems().setAll(eligible);reservation.setMaxWidth(Double.MAX_VALUE);
         reservation.setConverter(converter(r->r.venueName()+" • "+r.date()+" • "+CustomerText.bookingStatus(r.status())));reservation.getSelectionModel().selectFirst();
         TextField name=new TextField();TextArea description=new TextArea();description.setPromptText("Event description (up to 500 characters)");description.setPrefRowCount(3);description.setWrapText(true);
-        ComboBox<EventType> type=new ComboBox<>();type.getItems().setAll(EventType.values());type.setConverter(converter(CustomerText::words));type.getSelectionModel().selectFirst();
-        ComboBox<EventPurpose> purpose=new ComboBox<>();purpose.getItems().setAll(EventPurpose.values());purpose.setConverter(converter(CustomerText::words));purpose.getSelectionModel().selectFirst();
-        ComboBox<EventVisibility> visibility=new ComboBox<>();visibility.getItems().setAll(EventVisibility.values());visibility.setConverter(converter(CustomerText::words));visibility.getSelectionModel().selectFirst();
+        ComboBox<Event.Type> type=new ComboBox<>();type.getItems().setAll(Event.Type.values());type.setConverter(converter(CustomerText::words));type.getSelectionModel().selectFirst();
+        ComboBox<Event.Purpose> purpose=new ComboBox<>();purpose.getItems().setAll(Event.Purpose.values());purpose.setConverter(converter(CustomerText::words));purpose.getSelectionModel().selectFirst();
+        ComboBox<Event.Visibility> visibility=new ComboBox<>();visibility.getItems().setAll(Event.Visibility.values());visibility.setConverter(converter(CustomerText::words));visibility.getSelectionModel().selectFirst();
         TextField keyword=new TextField();keyword.setPromptText("Private event access keyword");
         Spinner<Integer> attendance=new Spinner<>(1,VenueCatalog.all().stream().mapToInt(Venue::capacity).max().orElse(3000),1);attendance.setEditable(true);
         VBox ticketRows=new VBox(8);Button addCategory=secondary("Add Ticket Category",()->addTicketRow(ticketRows));addTicketRow(ticketRows);
-        purpose.valueProperty().addListener((o,a,b)->{boolean ticketed=b==EventPurpose.TICKETED_EVENT;ticketRows.setVisible(ticketed);ticketRows.setManaged(ticketed);});
-        visibility.valueProperty().addListener((o,a,b)->{boolean priv=b==EventVisibility.PRIVATE;keyword.setVisible(priv);keyword.setManaged(priv);});keyword.setVisible(false);keyword.setManaged(false);
+        purpose.valueProperty().addListener((o,a,b)->{boolean ticketed=b==Event.Purpose.TICKETED_EVENT;ticketRows.setVisible(ticketed);ticketRows.setManaged(ticketed);});
+        visibility.valueProperty().addListener((o,a,b)->{boolean priv=b==Event.Visibility.PRIVATE;keyword.setVisible(priv);keyword.setManaged(priv);});keyword.setVisible(false);keyword.setManaged(false);
         Label reserved=new Label();reserved.getStyleClass().add("secondary-text");Runnable updateReservation=()->{VenueReservation r=reservation.getValue();if(r==null)return;reserved.setText("Reserved: "+CustomerText.reservationSchedule(r));Venue v=venueFor(r);((SpinnerValueFactory.IntegerSpinnerValueFactory)attendance.getValueFactory()).setMax(v.capacity());};reservation.valueProperty().addListener((o,a,b)->updateReservation.run());updateReservation.run();
         Label error=AuthenticationFormSupport.errorLabel();VBox form=new VBox(10,
                 new HBox(8, BackNavigation.button(() -> { dialog.close(); navigate.accept("My Events"); }), body("My Events  ›  Create Event")),
@@ -750,12 +861,12 @@ final class CustomerMenuPages {
         ScrollPane scroller=new ScrollPane(form);scroller.setFitToWidth(true);scroller.setPrefViewportHeight(540);scroller.getStyleClass().add("content-scroll");dialog.getDialogPane().setContent(scroller);styleDialog(dialog);
         dialog.getDialogPane().lookupButton(submit).addEventFilter(ActionEvent.ACTION,action->{action.consume();
             try {
-                VenueReservation r=reservation.getValue();Venue v=venueFor(r);EventPurpose p=purpose.getValue();
+                VenueReservation r=reservation.getValue();Venue v=venueFor(r);Event.Purpose p=purpose.getValue();
                 if(!v.supports(p))throw new IllegalArgumentException("This venue does not support the selected event purpose.");
                 String eventName=name.getText().trim(),desc=description.getText().trim();if(eventName.isEmpty()||desc.isEmpty())throw new IllegalArgumentException("Event name and description are required.");
                 if(desc.length()>500)throw new IllegalArgumentException("Description must be 500 characters or fewer.");
-                String access=visibility.getValue()==EventVisibility.PRIVATE?keyword.getText().trim():"";if(visibility.getValue()==EventVisibility.PRIVATE&&access.isEmpty())throw new IllegalArgumentException("Private events need an access keyword.");
-                List<TicketCategory> categories=p==EventPurpose.TICKETED_EVENT?readTicketRows(ticketRows):List.of();
+                String access=visibility.getValue()==Event.Visibility.PRIVATE?keyword.getText().trim():"";if(visibility.getValue()==Event.Visibility.PRIVATE&&access.isEmpty())throw new IllegalArgumentException("Private events need an access keyword.");
+                List<TicketCategory> categories=p==Event.Purpose.TICKETED_EVENT?readTicketRows(ticketRows):List.of();
                 if(categories.stream().mapToInt(TicketCategory::quantity).sum()>v.capacity())throw new IllegalArgumentException("Ticket quantity exceeds venue capacity.");
                 EventDraft draft=new EventDraft(eventName,desc,type.getValue(),p,visibility.getValue(),r.date(),r.startTime(),r.endTime(),attendance.getValue(),v,categories);
                 if(!confirmPublish(eventName, r))return;
@@ -836,7 +947,7 @@ final class CustomerMenuPages {
     private static void error(String text){Ui.error("Something went wrong", text);}
     private static void styleDialog(Dialog<?> dialog){dialog.getDialogPane().getStyleClass().add("customer-dialog");dialog.getDialogPane().getStylesheets().add(CustomerMenuPages.class.getResource("/drawn/gui/styles/theme.css").toExternalForm());}
     private static <T> StringConverter<T> converter(java.util.function.Function<T,String> text){return new StringConverter<>(){@Override public String toString(T item){return item==null?"":text.apply(item);}@Override public T fromString(String value){return null;}};}
-    private static LocalTime[] selectedTimes(ReservationPricing pricing, TimeInput start, TimeInput end) {
+    private static LocalTime[] selectedTimes(VenueReservation.Pricing pricing, TimeInput start, TimeInput end) {
         return switch (pricing) {
             case HOURLY -> new LocalTime[]{start.value(), end.value()};
             case HALF_DAY_MORNING -> new LocalTime[]{LocalTime.of(6, 0), LocalTime.NOON};

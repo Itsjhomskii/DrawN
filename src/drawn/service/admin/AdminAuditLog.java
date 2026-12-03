@@ -15,7 +15,7 @@ import java.util.List;
  * Stored in data/admin-audit.csv, same CSV style as the other repositories.
  */
 public final class AdminAuditLog {
-    private static final String HEADER = "timestamp,admin,action,targetId,detail";
+    private static final String HEADER = "timestamp,admin,action,targetId,detail,profileId,decisionType,reason";
     private final Path file;
     private final Clock clock;
 
@@ -25,10 +25,24 @@ public final class AdminAuditLog {
     }
 
     public synchronized void record(String admin, String action, String targetId, String detail) throws IOException {
+        record("Unknown admin", action, targetId, detail, "", action.startsWith("APPROVE") ? "APPROVED" : "DECLINED", "");
+    }
+
+    public synchronized void record(String admin, String action, String targetId, String detail,
+                                    String profileId, String decisionType, String reason) throws IOException {
+        if (!profileId.isBlank() && decisions().stream().anyMatch(d -> d.profileId().equals(profileId)
+                && d.action().equals(action) && d.targetId().equals(targetId))) return;
         Files.createDirectories(file.getParent());
         if (!Files.exists(file)) Files.writeString(file, HEADER + System.lineSeparator(), StandardCharsets.UTF_8);
+        else {
+            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            if (!lines.isEmpty() && lines.get(0).equals("timestamp,admin,action,targetId,detail")) {
+                lines.set(0, HEADER);
+                Files.write(file, lines, StandardCharsets.UTF_8);
+            }
+        }
         String row = String.join(",", quote(LocalDateTime.now(clock).toString()), quote(admin), quote(action),
-                quote(targetId), quote(detail)) + System.lineSeparator();
+                quote(targetId), quote(detail), quote(profileId), quote(decisionType), quote(reason)) + System.lineSeparator();
         Files.writeString(file, row, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
     }
 
@@ -40,14 +54,21 @@ public final class AdminAuditLog {
         return lines;
     }
 
-    public record Decision(String timestamp, String admin, String action, String targetId, String detail) { }
+    public record Decision(String timestamp, String admin, String action, String targetId, String detail,
+                           String profileId, String decisionType, String reason) {
+        public Decision(String timestamp, String admin, String action, String targetId, String detail) {
+            this(timestamp, admin, action, targetId, detail, "", "", "");
+        }
+    }
 
-    /** Parsed decisions, newest first; rows that are not five quoted fields are skipped. */
+    /** Parsed decisions, newest first; legacy five-field rows are retained and attributed as unknown. */
     public synchronized List<Decision> decisions() throws IOException {
         List<Decision> result = new ArrayList<>();
         for (String line : entries()) {
             List<String> f = parse(line);
-            if (f.size() == 5) result.add(new Decision(f.get(0), f.get(1), f.get(2), f.get(3), f.get(4)));
+            if (f.size() == 8) result.add(new Decision(f.get(0), f.get(1), f.get(2), f.get(3), f.get(4), f.get(5), f.get(6), f.get(7)));
+            else if (f.size() == 5) result.add(new Decision(f.get(0), "Unknown admin", f.get(2), f.get(3), f.get(4), "",
+                    f.get(2).startsWith("APPROVE") ? "APPROVED" : "DECLINED", f.get(2).startsWith("DECLINE") ? f.get(4) : ""));
         }
         java.util.Collections.reverse(result);
         return result;

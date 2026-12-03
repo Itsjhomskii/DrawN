@@ -1,15 +1,14 @@
 package drawn.gui.admin;
 
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.event.Venue;
 import drawn.model.event.VenueCatalog;
-import drawn.model.event.VenueType;
-import drawn.model.payment.PaymentStatus;
-import drawn.model.payment.PaymentPurpose;
 import drawn.model.ticket.TicketPurchaseStatus;
 import drawn.service.admin.AdminAuditLog;
 import drawn.service.admin.AdminDashboardService;
 import drawn.service.admin.VenueService;
-import drawn.storage.TransactionJournal;
+import drawn.service.admin.AdminService;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -47,20 +46,20 @@ final class AdminOperationsTabs {
     private final AdminDashboardService dashboard;
     private final VenueService venueService;
     private final String adminId;
+    private final AdminService.Profile adminProfile;
     private final Label status;
     private final Runnable refresh;
 
-    AdminOperationsTabs(AdminDashboardService dashboard, VenueService venueService, String adminId, Label status, Runnable refresh) {
+    AdminOperationsTabs(AdminDashboardService dashboard, VenueService venueService, AdminService.Profile adminProfile,
+                        String legacyAdminId, Label status, Runnable refresh) {
         this.dashboard = dashboard; this.venueService = venueService;
-        this.adminId = adminId; this.status = status; this.refresh = refresh;
+        this.adminProfile = adminProfile; this.adminId = legacyAdminId; this.status = status; this.refresh = refresh;
     }
 
     List<Tab> tabs() {
-        return List.of(tab("Venues", this::venues), tab("Venue Requests", this::venueRequests), tab("Event Approvals", this::eventApprovals),
-                tab("Extension Requests", this::extensions),
+        return List.of(tab("Venues", this::venues), tab("Venue Requests", this::venueRequests), tab("Extension Requests", this::extensions),
                 tab("Ticket Purchases", this::tickets), tab("Transactions", this::transactions),
-                tab("Revenue", this::revenue), tab("Decisions", this::decisions),
-                tab("Unfinished Operations", this::unfinished));
+                tab("Revenue", this::revenue), tab("Decisions", this::decisions));
     }
 
     private Node venues() {
@@ -86,14 +85,14 @@ final class AdminOperationsTabs {
         TextField capacity = inputField("Capacity (people)", "admin-venue-capacity");
         TextField hourly = inputField("Hourly rate (PHP)", "admin-venue-hourly");
         TextField halfDay = inputField("Half-day rate (PHP)", "admin-venue-half-day");
-        ComboBox<VenueType> purpose = new ComboBox<>();
+        ComboBox<Venue.Type> purpose = new ComboBox<>();
         purpose.setId("admin-venue-hosts");
-        purpose.getItems().addAll(VenueType.values());
-        purpose.setValue(VenueType.BOTH);
+        purpose.getItems().addAll(Venue.Type.values());
+        purpose.setValue(Venue.Type.BOTH);
         purpose.setMaxWidth(Double.MAX_VALUE);
-        purpose.setConverter(new StringConverter<VenueType>() {
-            @Override public String toString(VenueType type) { return type == null ? "" : purposeLabel(type); }
-            @Override public VenueType fromString(String text) { return null; }
+        purpose.setConverter(new StringConverter<Venue.Type>() {
+            @Override public String toString(Venue.Type type) { return type == null ? "" : purposeLabel(type); }
+            @Override public Venue.Type fromString(String text) { return null; }
         });
 
         String[] labels = {"Venue name", "Category", "Hosts", "Capacity", "Hourly rate (PHP)", "Half-day rate (PHP)"};
@@ -131,7 +130,7 @@ final class AdminOperationsTabs {
         catch (NumberFormatException ex) { throw new IllegalArgumentException(label + " must be a number."); }
     }
 
-    private static String purposeLabel(VenueType type) {
+    private static String purposeLabel(Venue.Type type) {
         return switch (type) {
             case NON_COMMERCIAL -> "Social gatherings";
             case COMMERCIAL -> "Ticketed events";
@@ -156,16 +155,18 @@ final class AdminOperationsTabs {
         reason.setId("admin-decline-reason");
         Button approve = primary("Approve", "admin-approve-venue", () -> {
             var selected = selected(table);
-            dashboard.approve(adminId, selected.reservationId());
+            if (adminProfile != null) dashboard.approve(adminProfile, selected.reservationId());
+            else dashboard.approve(adminId, selected.reservationId());
             return "Approved " + selected.venueName() + " for " + selected.customerName() + ".";
         });
         approve.setDisable(true);
         table.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) ->
-                approve.setDisable(selected == null || (selected.paymentStatus() != PaymentStatus.PAID
-                        && selected.paymentStatus() != PaymentStatus.VERIFIED)));
+                approve.setDisable(selected == null || (selected.paymentStatus() != PaymentTransaction.Status.PAID
+                        && selected.paymentStatus() != PaymentTransaction.Status.VERIFIED)));
         Button decline = secondary("Decline request", "admin-decline-venue", () -> {
             var selected = selected(table);
-            var declined = dashboard.decline(adminId, selected.reservationId(), reason.getText());
+            var declined = adminProfile != null ? dashboard.decline(adminProfile, selected.reservationId(), reason.getText())
+                    : dashboard.decline(adminId, selected.reservationId(), reason.getText());
             return "Declined " + selected.venueName() + " for " + selected.customerName() + ". Payment: " + declined.paymentStatus() + ".";
         });
         Button reload = secondary("Refresh requests", "admin-refresh-venue-requests", () -> {
@@ -175,26 +176,6 @@ final class AdminOperationsTabs {
         HBox actions = new HBox(10, reason, approve, decline, reload);
         HBox.setHgrow(reason, Priority.ALWAYS);
         return page("Pending venue requests are listed here. Approval is available after wallet payment; declining a paid request refunds the customer.", table, actions);
-    }
-
-    private Node eventApprovals() throws Exception {
-        TableView<AdminDashboardService.PendingEvent> table = table(dashboard.pendingEvents(),
-                "No customer-submitted events are waiting for review.", "admin-pending-events");
-        column(table, "Event", AdminDashboardService.PendingEvent::name);
-        column(table, "Organizer", AdminDashboardService.PendingEvent::organizerName);
-        column(table, "Date", e -> String.valueOf(e.date()));
-        column(table, "Venue", AdminDashboardService.PendingEvent::venueName);
-        Button approve = primary("Approve event", "admin-approve-event", () -> {
-            var selected = selected(table);
-            dashboard.reviewEvent(adminId, selected.eventId(), true);
-            return "Approved event " + selected.name() + ".";
-        });
-        Button reject = secondary("Reject event", "admin-reject-event", () -> {
-            var selected = selected(table);
-            dashboard.reviewEvent(adminId, selected.eventId(), false);
-            return "Rejected event " + selected.name() + ".";
-        });
-        return page("Customer-submitted events. This is separate from venue approval.", table, new HBox(10, approve, reject));
     }
 
     private Node extensions() throws Exception {
@@ -214,13 +195,15 @@ final class AdminOperationsTabs {
         reason.setId("admin-extension-decline-reason");
         Button approve = primary("Approve schedule extension", "admin-approve-extension", () -> {
             var selected = selected(table);
-            dashboard.approveExtension(adminId, selected.requestId());
+            if (adminProfile != null) dashboard.approveExtension(adminProfile, selected.requestId());
+            else dashboard.approveExtension(adminId, selected.requestId());
             return "Approved the schedule extension for " + selected.eventName()
                     + ". No additional payment was collected; extension billing is not configured.";
         });
         Button decline = secondary("Decline extension", "admin-decline-extension", () -> {
             var selected = selected(table);
-            dashboard.declineExtension(adminId, selected.requestId(), reason.getText());
+            if (adminProfile != null) dashboard.declineExtension(adminProfile, selected.requestId(), reason.getText());
+            else dashboard.declineExtension(adminId, selected.requestId(), reason.getText());
             return "Declined the extension for " + selected.eventName() + ".";
         });
         return page("Approval updates the event and venue schedule. The displayed fee is an estimate; no extension payment policy is configured, so this action does not charge the wallet.",
@@ -290,12 +273,12 @@ final class AdminOperationsTabs {
         column(table, "Reference", t -> t.referenceId().isBlank() ? "—" : t.referenceId());
         column(table, "Source", AdminDashboardService.TransactionRow::source);
         TextField customerId = inputField("Customer ID (optional)", "admin-transaction-customer-id");
-        ComboBox<PaymentPurpose> purpose = new ComboBox<>();
+        ComboBox<PaymentTransaction.Purpose> purpose = new ComboBox<>();
         purpose.setId("admin-transaction-purpose"); purpose.setPromptText("All purposes");
-        purpose.getItems().addAll(PaymentPurpose.values());
+        purpose.getItems().addAll(PaymentTransaction.Purpose.values());
         purpose.setConverter(new StringConverter<>() {
-            @Override public String toString(PaymentPurpose value) { return value == null ? "" : value.name(); }
-            @Override public PaymentPurpose fromString(String value) { return null; }
+            @Override public String toString(PaymentTransaction.Purpose value) { return value == null ? "" : value.name(); }
+            @Override public PaymentTransaction.Purpose fromString(String value) { return null; }
         });
         DatePicker from = new DatePicker(); from.setId("admin-transaction-from"); from.setPromptText("From date");
         DatePicker to = new DatePicker(); to.setId("admin-transaction-to"); to.setPromptText("To date");
@@ -361,21 +344,13 @@ final class AdminOperationsTabs {
     private Node decisions() throws Exception {
         TableView<AdminAuditLog.Decision> table = table(dashboard.decisions(), "No admin decisions recorded yet.", "admin-decisions");
         column(table, "When", AdminAuditLog.Decision::timestamp);
-        column(table, "Admin", AdminAuditLog.Decision::admin);
+        column(table, "Decided by", AdminAuditLog.Decision::admin);
         column(table, "Action", AdminAuditLog.Decision::action);
+        column(table, "Outcome", AdminAuditLog.Decision::decisionType);
         column(table, "Target", AdminAuditLog.Decision::targetId);
+        column(table, "Reason", d -> d.reason().isBlank() ? "—" : d.reason());
         column(table, "Detail", AdminAuditLog.Decision::detail);
         return page("Read-only record of approvals and declines.", table);
-    }
-
-    private Node unfinished() throws Exception {
-        TableView<TransactionJournal.Entry> table = table(dashboard.stuckOperations(),
-                "No unfinished operations.", "admin-unfinished");
-        column(table, "Operation", TransactionJournal.Entry::id);
-        column(table, "Kind", TransactionJournal.Entry::kind);
-        column(table, "State", TransactionJournal.Entry::state);
-        column(table, "Details", e -> String.join(", ", e.payload()));
-        return page("Read-only. Operations that started but did not finish; they are completed on the next app start.", table);
     }
 
     // ---- helpers

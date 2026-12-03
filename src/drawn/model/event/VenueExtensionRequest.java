@@ -8,8 +8,10 @@ import java.util.Objects;
 /** A persisted request to extend a published event's existing venue booking. */
 public record VenueExtensionRequest(String id, String reservationId, String eventId, String organizerId,
                                     LocalTime requestedEndTime, BigDecimal additionalCost,
-                                    LocalDateTime requestedAt, ExtensionRequestStatus status,
+                                    LocalDateTime requestedAt, VenueExtensionRequest.Status status,
                                     String decisionReason) {
+    public enum Status { PENDING, APPROVED, DECLINED, CANCELLED }
+
     public VenueExtensionRequest {
         id = required(id, "Request ID");
         reservationId = required(reservationId, "Reservation ID");

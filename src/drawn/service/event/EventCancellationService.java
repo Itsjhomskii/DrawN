@@ -1,11 +1,7 @@
 package drawn.service.event;
 
-import drawn.model.event.BookingStatus;
 import drawn.model.event.Event;
-import drawn.model.event.EventApprovalStatus;
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentPurpose;
-import drawn.model.payment.PaymentStatus;
 import drawn.model.payment.PaymentTransaction;
 import drawn.model.ticket.TicketPurchaseStatus;
 import drawn.model.user.Customer;
@@ -56,9 +52,9 @@ public final class EventCancellationService {
     public Event cancel(Customer organizer, String eventId) throws IOException {
         Event event=owned(organizer,eventId);
         validateCancelable(event);
-        if(event.approvalStatus()!=EventApprovalStatus.CANCELLATION_PENDING){
+        if(event.approvalStatus()!=Event.ApprovalStatus.CANCELLATION_PENDING){
             journal.begin("event-cancel:"+eventId,"EVENT_CANCELLATION",List.of(eventId,organizer.getId()));
-            events.updateStatus(eventId,EventApprovalStatus.CANCELLATION_PENDING);
+            events.updateStatus(eventId,Event.ApprovalStatus.CANCELLATION_PENDING);
         }
         cancelLinkedReservations(eventId, organizer.getId());
         finish(eventId,"event-cancel:"+eventId);
@@ -67,7 +63,7 @@ public final class EventCancellationService {
 
     public void recoverPending() throws IOException {
         java.util.Set<String> blocked=new java.util.HashSet<>();
-        for(Event event:events.findAll()) if(event.approvalStatus()==EventApprovalStatus.CANCELLATION_PENDING) {
+        for(Event event:events.findAll()) if(event.approvalStatus()==Event.ApprovalStatus.CANCELLATION_PENDING) {
             try { cancelLinkedReservations(event.id(), event.organizerId()); finish(event.id(),"event-cancel:"+event.id()); }
             catch(ReconciliationRequiredException ex) { blocked.add(event.id()); }
         }
@@ -91,8 +87,8 @@ public final class EventCancellationService {
         AccountStore.Account account = accounts.findAccount(organizerId);
         PaymentService paymentService = new PaymentService(accounts, reservations, payments, journal, events);
         for (VenueReservation reservation : related) {
-            if (reservation.status() == BookingStatus.CANCELLED || reservation.status() == BookingStatus.DECLINED
-                    || reservation.status() == BookingStatus.EXPIRED) continue;
+            if (reservation.status() == VenueReservation.BookingStatus.CANCELLED || reservation.status() == VenueReservation.BookingStatus.DECLINED
+                    || reservation.status() == VenueReservation.BookingStatus.EXPIRED) continue;
             paymentService.cancelReservation(account, reservation.id());
         }
     }
@@ -103,12 +99,12 @@ public final class EventCancellationService {
                     ||purchase.status()==TicketPurchaseStatus.FAILED)continue;
             if(purchase.status()==TicketPurchaseStatus.REFUNDED){tickets.reconcileSoldQuantity(eventId,purchase.ticketTypeId());continue;}
             PaymentTransaction paid=payments.findAll().stream().filter(p->p.referenceId().equals(purchase.id())
-                    &&p.customerId().equals(purchase.purchaserId())&&p.purpose()==PaymentPurpose.TICKET_RESERVATION
-                    &&(p.status()==PaymentStatus.PAID||p.status()==PaymentStatus.VERIFIED)
+                    &&p.customerId().equals(purchase.purchaserId())&&p.purpose()==PaymentTransaction.Purpose.TICKET_RESERVATION
+                    &&(p.status()==PaymentTransaction.Status.PAID||p.status()==PaymentTransaction.Status.VERIFIED)
                     &&p.amount().compareTo(purchase.amount())==0).findFirst().orElse(null);
             boolean alreadyRefunded=payments.findAll().stream().anyMatch(p->p.referenceId().equals(purchase.id())
-                    &&p.customerId().equals(purchase.purchaserId())&&p.purpose()==PaymentPurpose.TICKET_RESERVATION
-                    &&p.status()==PaymentStatus.REFUNDED);
+                    &&p.customerId().equals(purchase.purchaserId())&&p.purpose()==PaymentTransaction.Purpose.TICKET_RESERVATION
+                    &&p.status()==PaymentTransaction.Status.REFUNDED);
             if(alreadyRefunded){tickets.updatePurchaseStatus(purchase.id(),TicketPurchaseStatus.REFUNDED);
                 tickets.reconcileSoldQuantity(eventId,purchase.ticketTypeId());continue;}
             if(paid==null)throw new ReconciliationRequiredException("Cancellation is pending: ticket purchase " + purchase.id()
@@ -120,23 +116,23 @@ public final class EventCancellationService {
             AccountStore.Account buyer=accounts.findAccount(purchase.purchaserId());
             if(!accounts.hasWalletTransaction(buyer.getId(),"REFUND:"+refundRef))accounts.refund(buyer,purchase.amount(),refundRef);
             if(!payments.hasTransaction(refundId))payments.append(new PaymentTransaction(refundId,buyer.getId(),purchase.id(),
-                    PaymentPurpose.TICKET_RESERVATION,purchase.amount(),PaymentStatus.REFUNDED,LocalDateTime.now(clock)));
+                    PaymentTransaction.Purpose.TICKET_RESERVATION,purchase.amount(),PaymentTransaction.Status.REFUNDED,LocalDateTime.now(clock)));
             tickets.updatePurchaseStatus(purchase.id(),TicketPurchaseStatus.REFUNDED);
             tickets.reconcileSoldQuantity(eventId,purchase.ticketTypeId());
             journal.state(refundOperation,"COMPLETED");
         }
-        events.updateStatus(eventId,EventApprovalStatus.CANCELLED);
+        events.updateStatus(eventId,Event.ApprovalStatus.CANCELLED);
         if (extensions != null) extensions.cancelPendingForEvent(eventId);
         journal.state(operation,"COMPLETED");
     }
 
     private void validateCancelable(Event e) {
-        if(e.approvalStatus()==EventApprovalStatus.DRAFT)throw new IllegalArgumentException("Draft events should be deleted instead of cancelled.");
-        if(e.approvalStatus()==EventApprovalStatus.CANCELLED)throw new IllegalArgumentException("Event is already cancelled.");
+        if(e.approvalStatus()==Event.ApprovalStatus.DRAFT)throw new IllegalArgumentException("Draft events should be deleted instead of cancelled.");
+        if(e.approvalStatus()==Event.ApprovalStatus.CANCELLED)throw new IllegalArgumentException("Event is already cancelled.");
         if(!e.date().isAfter(LocalDate.now(clock)))throw new IllegalArgumentException("Past or currently scheduled events cannot be cancelled.");
-        if(e.approvalStatus()!=EventApprovalStatus.CANCELLATION_PENDING&&e.approvalStatus()!=EventApprovalStatus.PENDING
-                &&e.approvalStatus()!=EventApprovalStatus.REJECTED&&e.approvalStatus()!=EventApprovalStatus.APPROVED
-                &&e.approvalStatus()!=EventApprovalStatus.PUBLISHED)throw new IllegalArgumentException("This event cannot be cancelled in its current status.");
+        if(e.approvalStatus()!=Event.ApprovalStatus.CANCELLATION_PENDING&&e.approvalStatus()!=Event.ApprovalStatus.PENDING
+                &&e.approvalStatus()!=Event.ApprovalStatus.REJECTED&&e.approvalStatus()!=Event.ApprovalStatus.APPROVED
+                &&e.approvalStatus()!=Event.ApprovalStatus.PUBLISHED)throw new IllegalArgumentException("This event cannot be cancelled in its current status.");
     }
     private Event owned(Customer customer,String id)throws IOException{
         Objects.requireNonNull(customer,"Customer cannot be null");

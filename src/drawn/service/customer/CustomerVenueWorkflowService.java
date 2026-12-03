@@ -1,6 +1,7 @@
 package drawn.service.customer;
 
-import drawn.model.event.ReservationPricing;
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.event.Venue;
 import drawn.model.event.VenueReservation;
 import drawn.model.user.Customer;
@@ -31,14 +32,14 @@ public final class CustomerVenueWorkflowService {
 
     public VenueReservation requestAndPay(Customer customer, AccountStore.Account account, Venue venue,
                                           LocalDate date, LocalTime start, LocalTime end,
-                                          ReservationPricing pricing) throws IOException {
+                                          VenueReservation.Pricing pricing) throws IOException {
         VenueReservation requested = reservationService.request(customer, venue, date, start, end, pricing);
         try {
             return paymentService.payVenue(customer, account, requested.id());
         } catch (IOException | RuntimeException paymentFailure) {
             try {
                 VenueReservation current = reservations.findById(requested.id());
-                if (current.paymentStatus() == drawn.model.payment.PaymentStatus.UNPAID
+                if (current.paymentStatus() == drawn.model.payment.PaymentTransaction.Status.UNPAID
                         && !accounts.hasWalletTransaction(account.getId(), "PAYMENT:venue:" + requested.id())) {
                     reservations.delete(requested.id());
                 }

@@ -1,9 +1,8 @@
 package drawn.storage;
 
-import drawn.model.event.BookingStatus;
-import drawn.model.event.ReservationPricing;
+import drawn.model.payment.PaymentTransaction;
+
 import drawn.model.event.VenueReservation;
-import drawn.model.payment.PaymentStatus;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -39,8 +38,8 @@ public final class ReservationRepository {
             if (f.size() != 12) throw new IOException("Invalid venue reservation record.");
             try {
                 result.add(new VenueReservation(f.get(0), f.get(1), f.get(2), f.get(3), LocalDate.parse(f.get(4)),
-                        LocalTime.parse(f.get(5)), LocalTime.parse(f.get(6)), ReservationPricing.valueOf(f.get(7)),
-                        new BigDecimal(f.get(8)), BookingStatus.valueOf(f.get(9)), PaymentStatus.valueOf(f.get(10)), f.get(11)));
+                        LocalTime.parse(f.get(5)), LocalTime.parse(f.get(6)), VenueReservation.Pricing.valueOf(f.get(7)),
+                        new BigDecimal(f.get(8)), VenueReservation.BookingStatus.valueOf(f.get(9)), PaymentTransaction.Status.valueOf(f.get(10)), f.get(11)));
             } catch (RuntimeException ex) { throw new IOException("Invalid venue reservation record.", ex); }
         }
         return List.copyOf(result);
