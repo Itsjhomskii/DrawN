@@ -151,6 +151,13 @@ public final class AdminViewSmokeTest {
         expect(table("admin-transactions").getItems().size() >= 4, "payments and refund listed");
         TextField customerFilter = (TextField) node("admin-transaction-customer-id");
         customerFilter.setText(owner.account().getId());
+        javafx.scene.control.DatePicker transactionFrom = (javafx.scene.control.DatePicker) node("admin-transaction-from");
+        javafx.scene.control.DatePicker transactionTo = (javafx.scene.control.DatePicker) node("admin-transaction-to");
+        transactionFrom.show();
+        expect(transactionFrom.isShowing(), "admin transaction date filter opens its calendar");
+        transactionFrom.hide();
+        transactionFrom.setValue(LocalDate.now());
+        transactionTo.setValue(LocalDate.now());
         @SuppressWarnings("unchecked") javafx.scene.control.ComboBox<drawn.model.payment.PaymentTransaction.Purpose> purpose =
                 (javafx.scene.control.ComboBox<drawn.model.payment.PaymentTransaction.Purpose>) node("admin-transaction-purpose");
         purpose.setValue(drawn.model.payment.PaymentTransaction.Purpose.VENUE_BOOKING);
@@ -175,6 +182,10 @@ public final class AdminViewSmokeTest {
         shot("05-decisions");
         openTab("admin-tab-ticket-purchases");
         expect(table("admin-ticket-purchases").getItems().isEmpty(), "ticket table starts empty");
+        javafx.scene.control.DatePicker ticketFrom = (javafx.scene.control.DatePicker) node("admin-ticket-from");
+        ticketFrom.show();
+        expect(ticketFrom.isShowing(), "admin ticket date filter opens its calendar");
+        ticketFrom.hide();
         ((TextField) node("admin-ticket-event-id")).setText("missing-event");
         fire("admin-ticket-apply");
         expect(table("admin-ticket-purchases").getItems().isEmpty(), "ticket filters show an empty result");

@@ -95,3 +95,63 @@ The GUI smoke tests use temporary data folders (your `data/` is not touched). Pa
 java -ea --module-path $fx --add-modules javafx.controls -cp "target/classes;target/test-classes" drawn.gui.GuiSmokeTest screenshots
 java -ea --module-path $fx --add-modules javafx.controls -cp "target/classes;target/test-classes" drawn.gui.views.CustomerPlanSmokeTest
 ```
+
+## UML class diagram
+
+This class diagram summarizes the principal domain and service relationships in the current implementation. GUI and repository details are omitted to keep the domain model readable.
+
+```mermaid
+classDiagram
+    class User {
+        <<abstract>>
+        -String id
+        -String username
+        -String name
+        -String email
+        +dashboardLabel()* String
+    }
+    class Customer {
+        -ContactMethod contactMethod
+        -String phoneNumber
+        +dashboardLabel() String
+    }
+    class Admin {
+        +dashboardLabel() String
+    }
+    class Event {
+        +String id
+        +String organizerId
+        +String name
+        +LocalDate date
+        +ApprovalStatus approvalStatus
+    }
+    class Venue {
+        +String name
+        +int capacity
+    }
+    class TicketCategory {
+        +String name
+        +BigDecimal price
+        +int quantity
+    }
+    class VenueReservation {
+        +String id
+        +BookingStatus status
+        +PaymentTransaction.Status paymentStatus
+    }
+    class ReservationRuleException {
+        +ReservationRuleException(message)
+    }
+    class ReservationService
+    class PaymentService
+
+    User <|-- Customer
+    User <|-- Admin
+    Customer "1" --> "0..*" Event : organizes
+    Event "0..*" --> "1" Venue : uses
+    Event "1" *-- "0..*" TicketCategory : offers
+    Event "0..1" --> "0..1" VenueReservation : linked by eventId
+    ReservationService ..> PaymentService : payment-aware decisions
+    ReservationService ..> ReservationRuleException : throws for invalid schedule
+    ReservationRuleException --|> IllegalArgumentException
+```

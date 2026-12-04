@@ -174,7 +174,7 @@ public final class ReservationService {
                     : !existingStart.isBefore(candidateEnd)
                     && java.time.Duration.between(candidateEnd, existingStart).toHours() >= 2;
             if (!enoughGap)
-                throw new IllegalArgumentException("Venue bookings need a two-hour setup and cleaning gap.");
+                throw new ReservationRuleException("Venue bookings need a two-hour setup and cleaning gap.");
         }
     }
 

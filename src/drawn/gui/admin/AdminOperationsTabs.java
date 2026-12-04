@@ -1,5 +1,6 @@
 package drawn.gui.admin;
 
+import drawn.gui.views.Ui;
 import drawn.model.payment.PaymentTransaction;
 
 import drawn.model.event.Venue;
@@ -26,7 +27,9 @@ import javafx.util.StringConverter;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 import static drawn.gui.admin.AdminView.column;
 import static drawn.gui.admin.AdminView.field;
@@ -145,7 +148,7 @@ final class AdminOperationsTabs {
         column(table, "Customer", AdminDashboardService.PendingApproval::customerName);
         column(table, "Venue", AdminDashboardService.PendingApproval::venueName);
         column(table, "Date", r -> String.valueOf(r.date()));
-        column(table, "Time", r -> r.startTime() + "–" + r.endTime());
+        column(table, "Time", r -> Ui.formatTime(r.startTime()) + "–" + Ui.formatTime(r.endTime()));
         column(table, "Cost", r -> php(r.cost()));
         column(table, "Payment", r -> r.paymentStatus().name());
         column(table, "Status", r -> "PENDING");
@@ -186,8 +189,8 @@ final class AdminOperationsTabs {
         column(table, "Customer", AdminDashboardService.PendingExtension::customerName);
         column(table, "Venue", AdminDashboardService.PendingExtension::venueName);
         column(table, "Date", r -> String.valueOf(r.date()));
-        column(table, "Original schedule", r -> r.startTime() + "–" + r.currentEndTime());
-        column(table, "Requested schedule", r -> r.startTime() + "–" + r.requestedEndTime());
+        column(table, "Original schedule", r -> Ui.formatTime(r.startTime()) + "–" + Ui.formatTime(r.currentEndTime()));
+        column(table, "Requested schedule", r -> Ui.formatTime(r.startTime()) + "–" + Ui.formatTime(r.requestedEndTime()));
         column(table, "Status", r -> r.status().name());
         column(table, "Estimated fee", r -> php(r.estimatedAdditionalCost()));
 
@@ -323,6 +326,11 @@ final class AdminOperationsTabs {
             throw new IllegalArgumentException("To date must be on or after From date.");
     }
 
+    private static String displayTimestamp(String value) {
+        try { return LocalDateTime.parse(value).format(DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", Locale.ENGLISH)); }
+        catch (RuntimeException ex) { return value; }
+    }
+
     private Node revenue() throws Exception {
         AdminDashboardService.RevenueSummary revenue = dashboard.revenueSummary();
         GridPane grid = new GridPane();
@@ -343,7 +351,7 @@ final class AdminOperationsTabs {
 
     private Node decisions() throws Exception {
         TableView<AdminAuditLog.Decision> table = table(dashboard.decisions(), "No admin decisions recorded yet.", "admin-decisions");
-        column(table, "When", AdminAuditLog.Decision::timestamp);
+        column(table, "When", d -> displayTimestamp(d.timestamp()));
         column(table, "Decided by", AdminAuditLog.Decision::admin);
         column(table, "Action", AdminAuditLog.Decision::action);
         column(table, "Outcome", AdminAuditLog.Decision::decisionType);

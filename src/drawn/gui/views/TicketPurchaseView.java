@@ -182,7 +182,8 @@ final class TicketPurchasePanel {
         category.getItems().setAll(types);
         category.setConverter(new StringConverter<>() {
             @Override public String toString(TicketType type) {
-                return type == null ? "" : type.name() + " | " + Ui.php(type.price()) + " | " + type.remaining() + " left | Sales end: " + type.salesDeadline();
+                return type == null ? "" : type.name() + " | " + Ui.php(type.price()) + " | " + type.remaining() + " left | Sales end: "
+                        + (type.salesDeadline() == null ? "—" : type.salesDeadline().format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", java.util.Locale.ENGLISH)));
             }
             @Override public TicketType fromString(String text) { return null; }
         });

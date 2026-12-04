@@ -932,3 +932,54 @@
 .context-menu .menu-item:focused { -fx-background-color: #E5EEE5; }
 .context-menu .menu-item.logout-item .label { -fx-text-fill: #B03E39; }
 .context-menu .menu-item.logout-item:focused { -fx-background-color: #FBE5E3; }
+
+/* Customer ticket sales configuration step */
+.ticket-configuration-card {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #D4E2D4;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
+    -fx-padding: 16;
+}
+.ticket-configuration-card > .section-title {
+    -fx-background-color: #E7F0E4;
+    -fx-background-radius: 8;
+    -fx-padding: 10 12;
+    -fx-text-fill: #173322;
+}
+.ticket-section-header {
+    -fx-background-color: #E7F0E4;
+    -fx-background-radius: 8;
+    -fx-padding: 8;
+}
+.ticket-category-header {
+    -fx-background-color: #EDF4EA;
+    -fx-background-radius: 7;
+    -fx-padding: 9 12;
+}
+.ticket-category-row {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #E0E8E0;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 8;
+}
+.ticket-summary-line {
+    -fx-border-color: transparent transparent #DCE6DD transparent;
+    -fx-padding: 8 0;
+}
+.ticket-step-footer {
+    -fx-border-color: #DCE6DD transparent transparent transparent;
+    -fx-padding: 14 0 0 0;
+}
+.ticket-step-footer .primary-button {
+    -fx-background-color: #17652F;
+    -fx-border-color: #17652F;
+    -fx-text-fill: #FFFFFF;
+}
+.ticket-step-footer .primary-button:hover {
+    -fx-background-color: #105526;
+    -fx-border-color: #105526;
+}
+.ticket-step-footer .secondary-button { -fx-border-color: #356B42; -fx-text-fill: #245B32; }

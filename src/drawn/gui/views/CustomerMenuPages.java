@@ -783,6 +783,8 @@ final class CustomerMenuPages {
         HBox endRow = new HBox(12, label("End time"), end);
         startRow.setAlignment(Pos.CENTER_LEFT);
         endRow.setAlignment(Pos.CENTER_LEFT);
+        VBox timeSection = new VBox(8, startRow, endRow);
+        timeSection.setId("reservation-time-section");
         ComboBox<VenueReservation.Pricing> pricing = new ComboBox<>(); pricing.getItems().setAll(VenueReservation.Pricing.values()); pricing.setConverter(converter(CustomerText::words)); pricing.getSelectionModel().selectFirst();
         GridPane fields = formGrid();
         fields.addRow(0,label("Event purpose"),purpose); fields.addRow(1,label("Selected venue"),selectedVenueSummary); fields.addRow(2,label("Date"),date);
@@ -790,15 +792,11 @@ final class CustomerMenuPages {
         Label total = title(""); Label error = AuthenticationFormSupport.errorLabel();
         Runnable updateTimeRows = () -> {
             boolean hourly = pricing.getValue() == VenueReservation.Pricing.HOURLY;
-            // Remove the complete time rows for half-day bookings, including their labels
-            // and GridPane row gaps. Merely hiding the inputs leaves empty-looking rows.
-            fields.getChildren().removeAll(startRow, endRow, pricingLabel, pricing, total, error);
-            int pricingRow = 3;
-            if (hourly) {
-                fields.add(startRow, 0, 3, 2, 1);
-                fields.add(endRow, 0, 4, 2, 1);
-                pricingRow = 5;
-            }
+            fields.getChildren().removeAll(timeSection, pricingLabel, pricing, total, error);
+            timeSection.setVisible(hourly);
+            timeSection.setManaged(hourly);
+            int pricingRow = hourly ? 4 : 3;
+            if (hourly) fields.add(timeSection, 0, 3, 2, 1);
             fields.add(pricingLabel, 0, pricingRow);
             fields.add(pricing, 1, pricingRow);
             fields.add(total, 0, pricingRow + 1, 2, 1);

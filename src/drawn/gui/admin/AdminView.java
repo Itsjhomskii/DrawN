@@ -114,7 +114,8 @@ public final class AdminView {
             column(table, "Purpose", event -> event.purpose().name());
             column(table, "Visibility", event -> event.visibility().name());
             column(table, "Status", event -> event.approvalStatus().name());
-            column(table, "Schedule", event -> event.date() + " " + event.startTime() + "–" + event.endTime());
+            column(table, "Schedule", event -> event.date() + " " + drawn.gui.views.Ui.formatTime(event.startTime())
+                    + "–" + drawn.gui.views.Ui.formatTime(event.endTime()));
             column(table, "Venue", event -> event.venue().name());
             approved = table;
         } catch (Exception ex) {

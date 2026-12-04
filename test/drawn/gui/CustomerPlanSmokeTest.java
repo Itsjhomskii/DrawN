@@ -62,6 +62,10 @@ public final class CustomerPlanSmokeTest {
 
     private static void run(Path data) {
         try {
+            check(new ClockTimeInput(java.time.LocalTime.NOON).value().equals(java.time.LocalTime.NOON),
+                    "noon converts to 12:00 PM and back");
+            check(new ClockTimeInput(java.time.LocalTime.MIDNIGHT).value().equals(java.time.LocalTime.MIDNIGHT),
+                    "midnight converts to 12:00 AM and back");
             AppServices services = new AppServices(data);
             var registration = services.customerAccess().register("Customer", "Smoke", LocalDate.now().minusYears(30),
                     Customer.ContactMethod.EMAIL, "smoke@example.test", "not-used", new BigDecimal("20000.00"));
@@ -173,10 +177,21 @@ public final class CustomerPlanSmokeTest {
                 @Override public void error(String header, String body) { throw new AssertionError(header + ": " + body); }
             });
             combo(shell.currentContent(), "venue-purpose", Event.Purpose.TICKETED_EVENT);
-            ((DatePicker) findById(shell.currentContent(), "venue-date")).setValue(LocalDate.now().plusDays(20));
-            field(shell.currentContent(), "venue-start").setText("08:00");
-            field(shell.currentContent(), "venue-end").setText("12:00");
+            DatePicker venueDate = (DatePicker) findById(shell.currentContent(), "venue-date");
+            venueDate.setValue(LocalDate.now().plusDays(20));
+            check(venueDate.lookup(".arrow-button") != null, "reservation date picker has a visible calendar button");
+            setClock(shell.currentContent(), "venue-start", "08", "00", "AM");
+            setClock(shell.currentContent(), "venue-end", "12", "00", "PM");
+            javafx.scene.Node timeSection = findById(shell.currentContent(), "venue-time-section");
             combo(shell.currentContent(), "venue-pricing", VenueReservation.Pricing.HALF_DAY_MORNING);
+            check(timeSection != null && !timeSection.isVisible() && !timeSection.isManaged(),
+                    "half-day hides and unmanages the complete time section");
+            combo(shell.currentContent(), "venue-pricing", VenueReservation.Pricing.HOURLY);
+            check(timeSection.isVisible() && timeSection.isManaged(), "hourly restores required time controls");
+            setClock(shell.currentContent(), "venue-start", "11", "00", "PM");
+            setClock(shell.currentContent(), "venue-end", "01", "00", "AM");
+            combo(shell.currentContent(), "venue-pricing", VenueReservation.Pricing.HALF_DAY_MORNING);
+            check(!timeSection.isVisible() && !timeSection.isManaged(), "switching back to half-day removes manual times");
             button(shell.currentContent(), "venue-pay").fire();
             refresh(root);
             snapshot(stage, "venue-confirmation");
@@ -482,6 +497,11 @@ public final class CustomerPlanSmokeTest {
         Node node = findById(root, id);
         if (!(node instanceof ComboBox<?> box)) throw new AssertionError("Combo box #" + id + " is missing.");
         ((ComboBox<T>) box).setValue(value);
+    }
+    private static void setClock(Node root, String id, String hour, String minute, String period) {
+        combo(root, id + "-hour", hour);
+        combo(root, id + "-minute", minute);
+        combo(root, id + "-period", period);
     }
     private static String text(Node root) {
         StringBuilder value = new StringBuilder();

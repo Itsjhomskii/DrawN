@@ -11,7 +11,6 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.DateCell;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -29,8 +28,8 @@ final class VenueRequestPage {
     private final ComboBox<Event.Purpose> purpose = new ComboBox<>();
     private final ComboBox<Venue> venue = new ComboBox<>();
     private final DatePicker date = new DatePicker();
-    private final TextField start = Ui.field("HH:mm, e.g. 08:00");
-    private final TextField end = Ui.field("HH:mm, e.g. 12:00");
+    private final ClockTimeInput start = new ClockTimeInput(LocalTime.of(8, 0));
+    private final ClockTimeInput end = new ClockTimeInput(LocalTime.of(12, 0));
     private final ComboBox<VenueReservation.Pricing> pricing = new ComboBox<>();
     private final Label amountDue = Ui.muted("Amount due: —");
     private final Label venueInfo = Ui.muted("");
@@ -41,8 +40,8 @@ final class VenueRequestPage {
         purpose.setId("venue-purpose");
         venue.setId("venue-choice");
         date.setId("venue-date");
-        start.setId("venue-start");
-        end.setId("venue-end");
+        start.setIdPrefix("venue-start");
+        end.setIdPrefix("venue-end");
         pricing.setId("venue-pricing");
 
         purpose.getItems().setAll(java.util.Arrays.stream(Event.Purpose.values()).filter(selectedVenue::supports).toList());
@@ -62,9 +61,6 @@ final class VenueRequestPage {
         });
 
         venue.valueProperty().addListener((o, a, chosen) -> { describeVenue(chosen); updateQuote(); });
-        pricing.valueProperty().addListener((o, a, b) -> updateQuote());
-        start.textProperty().addListener((o, a, b) -> updateQuote());
-        end.textProperty().addListener((o, a, b) -> updateQuote());
         purpose.getSelectionModel().selectFirst();
         pricing.getSelectionModel().selectFirst();
         describeVenue(selectedVenue);
@@ -73,9 +69,20 @@ final class VenueRequestPage {
         GridPane form = Ui.form();
         Ui.row(form, "Event purpose", purpose);
         Ui.row(form, "Event date", date);
-        Ui.row(form, "Start time", start);
-        Ui.row(form, "End time", end);
-        Ui.row(form, "Pricing option", pricing);
+        timeSection.getChildren().setAll(timeRow("Start time", start), timeRow("End time", end));
+        timeSection.setId("venue-time-section");
+        Label pricingLabel = new Label("Pricing option");
+        form.add(pricingLabel, 0, 2); form.add(pricing, 1, 2);
+        Runnable updateTimeLayout = () -> {
+            boolean hourly = pricing.getValue() == VenueReservation.Pricing.HOURLY;
+            timeSection.setVisible(hourly); timeSection.setManaged(hourly);
+            if (hourly && !form.getChildren().contains(timeSection)) form.add(timeSection, 0, 2, 2, 1);
+            else if (!hourly) form.getChildren().remove(timeSection);
+            GridPane.setRowIndex(pricingLabel, hourly ? 3 : 2);
+            GridPane.setRowIndex(pricing, hourly ? 3 : 2);
+        };
+        pricing.valueProperty().addListener((o, a, b) -> { updateTimeLayout.run(); updateQuote(); });
+        updateTimeLayout.run();
         VBox selected = Ui.card(Ui.section("Selected venue"), Ui.title(selectedVenue.name()), venueInfo);
         selected.getStyleClass().add("booking-summary");
         VBox schedule = Ui.card(Ui.section("Reservation schedule"), form);
@@ -105,8 +112,8 @@ final class VenueRequestPage {
 
     private void updateQuote() {
         try {
-            BigDecimal quote = CustomerWorkflowService.reservationQuote(venue.getValue(), Ui.time(start.getText(), "Start"),
-                    Ui.time(end.getText(), "End"), pricing.getValue());
+            LocalTime[] times = selectedTimes();
+            BigDecimal quote = CustomerWorkflowService.reservationQuote(venue.getValue(), times[0], times[1], pricing.getValue());
             amountDue.setText("Amount due: " + Ui.php(quote));
         } catch (RuntimeException ex) {
             amountDue.setText("Amount due: —");
@@ -120,11 +127,11 @@ final class VenueRequestPage {
             LocalDate day = date.getValue();
             if (day == null) throw new IllegalArgumentException("Event date is required.");
             if (day.isBefore(LocalDate.now())) throw new IllegalArgumentException("Event date cannot be in the past.");
-            LocalTime from = Ui.time(start.getText(), "Start time");
-            LocalTime to = Ui.time(end.getText(), "End time");
+            LocalTime[] times = selectedTimes();
+            LocalTime from = times[0], to = times[1];
             VenueReservation.Pricing rate = pricing.getValue();
             BigDecimal quote = shell.services().workflow().quoteVenueRequest(shell.session().account(), chosen, from, to, rate);
-            String review = "Venue: " + chosen.name() + "\nDate: " + day + "\nTime: " + from + "-" + to + "\nAmount due: " + Ui.php(quote);
+            String review = "Venue: " + chosen.name() + "\nDate: " + day + "\nTime: " + Ui.time(from) + " – " + Ui.time(to) + "\nAmount due: " + Ui.php(quote);
             if (!Ui.confirm("Confirm full reservation payment?", review)) {
                 Ui.info("Reservation request cancelled.", "No payment was taken.");
                 return;
@@ -135,6 +142,22 @@ final class VenueRequestPage {
         } catch (Exception ex) {
             Ui.error("Reservation request failed", Ui.message(ex));
         }
+    }
+
+    private final VBox timeSection = new VBox(8);
+
+    private LocalTime[] selectedTimes() {
+        return switch (pricing.getValue()) {
+            case HOURLY -> new LocalTime[]{start.value(), end.value()};
+            case HALF_DAY_MORNING -> new LocalTime[]{LocalTime.of(6, 0), LocalTime.NOON};
+            case HALF_DAY_AFTERNOON -> new LocalTime[]{LocalTime.NOON, LocalTime.of(18, 0)};
+        };
+    }
+
+    private static HBox timeRow(String title, ClockTimeInput value) {
+        Label label = new Label(title); label.getStyleClass().add("field-label");
+        HBox row = new HBox(12, label, value); row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        return row;
     }
 
     private static <T> StringConverter<T> converter(java.util.function.Function<T, String> text) {

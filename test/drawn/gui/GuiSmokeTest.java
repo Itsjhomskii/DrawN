@@ -18,6 +18,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextInputControl;
+import javafx.scene.control.TextField;
 import javafx.scene.image.PixelReader;
 import javafx.scene.image.WritableImage;
 import javafx.stage.Stage;
@@ -122,14 +123,16 @@ public final class GuiSmokeTest {
         fire("venue-select-" + commercialVenueIndex);
         select("venue-purpose", Event.Purpose.TICKETED_EVENT);
         ((DatePicker) node("venue-date")).setValue(LocalDate.now().plusDays(30));
-        type("venue-start", "05:00");
-        type("venue-end", "07:00");
+        selectClock("venue-start", "05", "00", "AM");
+        selectClock("venue-end", "07", "00", "AM");
         select("venue-pricing", VenueReservation.Pricing.HOURLY);
         fire("venue-pay");
         expectNotice("ERROR Reservation request failed | Hourly reservations must fall between 06:00 and 23:00.");
-        type("venue-start", "08:00");
-        type("venue-end", "12:00");
+        selectClock("venue-start", "08", "00", "AM");
+        selectClock("venue-end", "12", "00", "PM");
         select("venue-pricing", VenueReservation.Pricing.HALF_DAY_MORNING);
+        expect(!node("venue-time-section").isVisible() && !node("venue-time-section").isManaged(),
+                "half-day reservation removes and unmanages the manual time section");
         shot("05-request-venue");
         fire("venue-pay");
         expectNotice("CONFIRM Confirm full reservation payment?");
@@ -166,27 +169,57 @@ public final class GuiSmokeTest {
         // ---- Create & publish a ticketed event ----
         fire("nav-My-Events");
         fire("create-event-from-reservation-" + booking.id().replaceAll("[^A-Za-z0-9_-]", "-"));
-        awaitNode("create-publish");
+        awaitNode("create-continue");
         select("create-purpose", Event.Purpose.TICKETED_EVENT);
         select("create-type", Event.Type.CONCERT);
         type("create-name", "Iloilo Jazz Night");
         type("create-description", "An evening of live jazz by the river.");
         type("create-attendance", "80");
+        fire("create-continue");
+        awaitNode("ticket-summary");
         type("category-name", "VIP");
-        type("category-price", "500");
+        type("category-price", "0");
         type("category-quantity", "20");
-        type("category-sales-start", java.time.LocalDateTime.now().minusMinutes(1).withSecond(0).withNano(0).toString().replace('T', ' '));
-        type("category-sales-deadline", booking.date().atTime(booking.startTime()).minusHours(1).toString().replace('T', ' '));
         fire("category-add");
+        expect(((Label) node("ticket-summary-categories")).getText().equals("2"), "category summary updates when a row is added");
+        fire("category-remove-category-name-2");
+        expect(((Label) node("ticket-summary-categories")).getText().equals("1"), "category summary updates when a row is removed");
+        java.time.LocalDateTime salesStart = booking.date().minusDays(2).atStartOfDay();
+        DatePicker salesStartDate = (DatePicker) node("category-sales-start-date");
+        salesStartDate.show();
+        expect(salesStartDate.isShowing(), "ticket sales calendar opens");
+        salesStartDate.hide();
+        salesStartDate.setValue(salesStart.toLocalDate());
+        selectClock("category-sales-start-time", String.format("%02d", salesStart.getHour() % 12 == 0 ? 12 : salesStart.getHour() % 12),
+                String.format("%02d", salesStart.getMinute()), salesStart.getHour() < 12 ? "AM" : "PM");
+        expect(((Label) node("ticket-summary-open")).getText().contains("12:00 AM"), "midnight displays correctly in the live sales summary");
+        expect(((Label) node("ticket-summary-total")).getText().equals("20"), "ticket total updates live from category quantity");
+        fire("create-ticket-back");
+        expect(((TextField) node("create-name")).getText().equals("Iloilo Jazz Night"), "Back preserves event details");
+        fire("create-continue");
+        expect(node("category-name") != null, "Continue returns to saved ticket configuration fields");
         shot("07-create-event");
+        fire("create-publish");
+        expectNotice("ERROR Event submission failed");
+        expect(((Label) node("category-row-error")).getText().contains("greater than zero"), "invalid price displays beside its category row");
+        type("category-price", "500");
         fire("create-publish");
         expectNotice("INFO Event published.");
         Event published = services.events().eventsFor(services.customerAccess()
                 .authenticate("ana@example.com", "secret123").customer()).get(0);
+        TicketCategory savedCategory = published.ticketCategories().stream().filter(c -> c.name().equals("VIP")).findFirst().orElseThrow();
+        expect(savedCategory.salesStart().equals(salesStart)
+                        && savedCategory.salesDeadline().equals(booking.date().atTime(booking.startTime()).minusMinutes(1)),
+                "ticket sales date and midnight convert to stored LocalDateTime values");
         awaitNode("event-details-" + published.id().replaceAll("[^A-Za-z0-9_-]", "-"));
         expect(node("event-details-" + published.id().replaceAll("[^A-Za-z0-9_-]", "-")) != null, "published event card is listed under My Events");
         expect(node("organizer-summary-grid") != null, "organizer overview is present");
         shot("08-my-events");
+        scheduleEditSave(salesStart.toLocalDate());
+        fire("event-edit-" + published.id().replaceAll("[^A-Za-z0-9_-]", "-"));
+        expect(dialogAutomationFailure == null, "ticket edit form reloads the sales date and midnight AM/PM value: " + dialogAutomationFailure);
+        var reloadedTicket = services.publishing().ticketTypes(published.id()).get(0);
+        expect(reloadedTicket.salesStart().equals(salesStart), "saving the edit form preserves the selected sales date and time");
 
         // ---- A second customer buys tickets, then cancels them ----
         logOut();
@@ -262,8 +295,8 @@ public final class GuiSmokeTest {
         fire("venue-select-" + socialVenueIndex);
         select("venue-purpose", Event.Purpose.SOCIAL_GATHERING);
         ((DatePicker) node("venue-date")).setValue(LocalDate.now().plusDays(40));
-        type("venue-start", "13:00");
-        type("venue-end", "17:00");
+        selectClock("venue-start", "01", "00", "PM");
+        selectClock("venue-end", "05", "00", "PM");
         select("venue-pricing", VenueReservation.Pricing.HALF_DAY_AFTERNOON);
         fire("venue-pay");
         expectNotice("CONFIRM Confirm full reservation payment?");
@@ -394,10 +427,41 @@ public final class GuiSmokeTest {
         });
     }
 
+    @SuppressWarnings("unchecked")
+    private static void scheduleEditSave(LocalDate expectedSalesDate) {
+        Platform.runLater(() -> {
+            try {
+                DatePicker date = (DatePicker) node("edit-sales-open-0-date");
+                ComboBox<String> hour = (ComboBox<String>) node("edit-sales-open-0-time-hour");
+                ComboBox<String> minute = (ComboBox<String>) node("edit-sales-open-0-time-minute");
+                ComboBox<String> period = (ComboBox<String>) node("edit-sales-open-0-time-period");
+                expect(expectedSalesDate.equals(date.getValue()), "edit calendar restores the saved sales date");
+                expect("12".equals(hour.getValue()) && "00".equals(minute.getValue()) && "AM".equals(period.getValue()),
+                        "edit time controls restore 12:00 AM");
+                ButtonBase save = Window.getWindows().stream().filter(Window::isShowing)
+                        .filter(window -> window.getScene() != null)
+                        .flatMap(window -> window.getScene().getRoot().lookupAll(".button").stream())
+                        .filter(ButtonBase.class::isInstance).map(ButtonBase.class::cast)
+                        .filter(button -> "Save Changes".equals(button.getText())).findFirst()
+                        .orElseThrow(() -> new AssertionError("Save Changes button is missing from the ticket editor"));
+                save.fire();
+            } catch (Throwable failure) {
+                dialogAutomationFailure = failure;
+                Window.getWindows().stream().filter(Window::isShowing).forEach(Window::hide);
+            }
+        });
+    }
+
     private static void type(String id, String text) {
         Node target = node(id);
         expect(target instanceof TextInputControl, "field #" + id + " present");
         ((TextInputControl) target).setText(text);
+    }
+
+    private static void selectClock(String id, String hour, String minute, String period) {
+        select(id + "-hour", hour);
+        select(id + "-minute", minute);
+        select(id + "-period", period);
     }
 
     @SuppressWarnings("unchecked")

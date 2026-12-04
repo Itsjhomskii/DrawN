@@ -28,6 +28,7 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.ScrollPane;
@@ -56,6 +57,18 @@ final class CreateEventPage {
     private final RadioButton privateVisibility = new RadioButton("Private");
     private final TextField keyword = Ui.field("Private event access keyword");
     private final ObservableList<TicketCategory> categories = FXCollections.observableArrayList();
+    private final List<CategoryInputRow> categoryRows = new ArrayList<>();
+    private int nextCategoryRowId;
+    private final SalesDateTimeInput salesOpen = new SalesDateTimeInput("category-sales-start", null);
+    private final VBox categoryRowsBox = new VBox(8);
+    private final Label salesScheduleError = Ui.errorLabel();
+    private final Label categoryError = Ui.errorLabel();
+    private final Label summaryCategoryCount = Ui.value("0");
+    private final Label summaryTicketCount = Ui.value("0");
+    private final Label summarySalesOpen = Ui.value("Choose a sales opening date and time");
+    private VBox flowRoot;
+    private Node detailsStep;
+    private Node ticketStep;
 
     CreateEventPage(MainShell shell) { this.shell = shell; }
 
@@ -89,7 +102,7 @@ final class CreateEventPage {
         keyword.setId("create-keyword");
 
         reservation.getItems().setAll(eligible);
-        reservation.setConverter(converter(r -> r.venueName() + " | " + r.date() + " " + r.startTime() + "-" + r.endTime() + " | " + r.status()));
+        reservation.setConverter(converter(r -> r.venueName() + " | " + r.date() + " " + Ui.time(r.startTime()) + "-" + Ui.time(r.endTime()) + " | " + r.status()));
         type.getItems().setAll(Event.Type.values());
         type.setConverter(converter(Ui::label));
         purpose.getItems().setAll(Event.Purpose.values());
@@ -122,80 +135,225 @@ final class CreateEventPage {
         Ui.row(details, "Visibility", Ui.actions(publicVisibility, privateVisibility));
         Ui.row(details, "Access keyword", keyword);
 
-        VBox tickets = ticketSection();
-        tickets.visibleProperty().bind(purpose.valueProperty().isEqualTo(Event.Purpose.TICKETED_EVENT));
-        tickets.managedProperty().bind(tickets.visibleProperty());
-
-        var publish = Ui.primary("Review & Publish", this::submit);
-        publish.setId("create-publish");
-        return new VBox(18, backCrumb(), Ui.card(Ui.section("Event details"), details), tickets, Ui.actions(publish));
+        detailsStep = Ui.card(Ui.section("Event details"), details);
+        flowRoot = new VBox(18);
+        showDetailsStep();
+        return flowRoot;
     }
 
     private HBox backCrumb() {
         return new HBox(8, BackNavigation.button(() -> shell.goBack(MainShell.MY_EVENTS)), Ui.muted("Back"));
     }
 
-    private VBox ticketSection() {
-        TextField categoryName = Ui.field("Category name");
-        TextField price = Ui.field("Ticket price (₱)");
-        TextField quantity = Ui.field("Available quantity");
-        TextField salesStart = Ui.field("Sales open: YYYY-MM-DD HH:mm");
-        TextField salesDeadline = Ui.field("Sales close: YYYY-MM-DD HH:mm");
-        categoryName.setId("category-name");
-        price.setId("category-price");
-        quantity.setId("category-quantity");
-        salesStart.setId("category-sales-start");
-        salesDeadline.setId("category-sales-deadline");
-        var add = Ui.secondary("Add Category", () -> addCategory(categoryName, price, quantity, salesStart, salesDeadline));
-        add.setId("category-add");
-        HBox inputs = new HBox(8, categoryName, price, quantity, salesStart, salesDeadline, add);
-        inputs.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        HBox.setHgrow(categoryName, Priority.ALWAYS);
-        HBox.setHgrow(salesStart, Priority.ALWAYS);
-        HBox.setHgrow(salesDeadline, Priority.ALWAYS);
-
-        TableView<TicketCategory> table = Ui.table(List.of(), "Add at least one ticket category.");
-        table.setItems(categories);
-        Ui.column(table, "Category", TicketCategory::name);
-        Ui.column(table, "Price", category -> Ui.php(category.price()));
-        Ui.column(table, "Quantity", category -> String.valueOf(category.quantity()));
-        Ui.column(table, "Sales open", category -> timeText(category.salesStart()));
-        Ui.column(table, "Sales close", category -> timeText(category.salesDeadline()));
-        var remove = Ui.secondary("Remove Selected", () -> categories.remove(table.getSelectionModel().getSelectedItem()));
-        remove.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());
-        return Ui.card(Ui.section("Ticket categories"), Ui.muted("Total ticket quantity cannot exceed the venue capacity."),
-                inputs, table, Ui.actions(remove));
+    private void showDetailsStep() {
+        flowRoot.getChildren().setAll(backCrumb(), detailsStep, footer(
+                Ui.secondary("Back", () -> shell.goBack(MainShell.MY_EVENTS)), "create-back",
+                Ui.primary("Continue", () -> {
+                    if (purpose.getValue() == Event.Purpose.TICKETED_EVENT) showTicketStep();
+                    else submit();
+                }), "create-continue"));
     }
 
-    private void addCategory(TextField categoryName, TextField price, TextField quantity,
-                             TextField salesStart, TextField salesDeadline) {
-        try {
-            String label = Ui.required(categoryName.getText(), "Category name");
-            if (categories.stream().anyMatch(category -> category.name().equalsIgnoreCase(label)))
-                throw new IllegalArgumentException("Category names must be unique. Enter a different name.");
-            VenueReservation selected = reservation.getValue();
-            if (selected == null) throw new IllegalArgumentException("Choose an approved venue reservation first.");
-            LocalDateTime defaultStart = LocalDateTime.now().withSecond(0).withNano(0);
-            LocalDateTime defaultDeadline = selected.date().atTime(selected.startTime()).minusMinutes(1);
-            LocalDateTime opens = salesStart.getText().isBlank() ? defaultStart : parseSalesTime(salesStart.getText(), "Sales opening time");
-            LocalDateTime closes = salesDeadline.getText().isBlank() ? defaultDeadline : parseSalesTime(salesDeadline.getText(), "Sales closing time");
-            categories.add(new TicketCategory(label, Ui.amount(price.getText(), "Ticket price"),
-                    Ui.whole(quantity.getText(), 1, Integer.MAX_VALUE, "Available quantity"), opens, closes));
-            categoryName.clear(); price.clear(); quantity.clear(); salesStart.clear(); salesDeadline.clear();
-        } catch (Exception ex) {
-            Ui.error("Could not add ticket category", Ui.message(ex));
+    private void showTicketStep() {
+        if (ticketStep == null) ticketStep = buildTicketStep();
+        flowRoot.getChildren().setAll(backCrumb(), Ui.title("Ticket sales configuration"), ticketStep,
+                footer(Ui.secondary("Back", this::showDetailsStep), "create-ticket-back",
+                        Ui.primary("Continue", this::submit), "create-publish"));
+    }
+
+    private static HBox footer(javafx.scene.control.Button back, String backId,
+                               javafx.scene.control.Button next, String nextId) {
+        back.setId(backId); next.setId(nextId);
+        HBox footer = new HBox(12, back, Ui.grow(), next);
+        footer.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+        footer.getStyleClass().add("ticket-step-footer");
+        return footer;
+    }
+
+    private Node buildTicketStep() {
+        summaryCategoryCount.setId("ticket-summary-categories");
+        summaryTicketCount.setId("ticket-summary-total");
+        summarySalesOpen.setId("ticket-summary-open");
+        DatePicker openDate = (DatePicker) salesOpen.getChildren().get(0);
+        ClockTimeInput openTime = (ClockTimeInput) salesOpen.getChildren().get(1);
+        openDate.setId("category-sales-start-date");
+        openTime.setIdPrefix("category-sales-start-time");
+        salesOpen.setId("category-sales-start");
+        openDate.valueProperty().addListener((o, a, b) -> updateTicketSummary());
+        salesScheduleError.setId("sales-schedule-error");
+
+        VBox dateField = labeled("Sales Open Date", openDate);
+        VBox timeField = labeled("Sales Open Time", openTime);
+        HBox scheduleRow = new HBox(14, dateField, timeField);
+        HBox.setHgrow(dateField, Priority.ALWAYS); HBox.setHgrow(timeField, Priority.ALWAYS);
+        VBox scheduleFields = new VBox(scheduleRow);
+        scheduleFields.widthProperty().addListener((o, a, width) -> {
+            if (width.doubleValue() < 620) scheduleFields.getChildren().setAll(dateField, timeField);
+            else scheduleFields.getChildren().setAll(scheduleRow);
+        });
+        HBox scheduleHeader = new HBox(8, Ui.section("Sales Schedule"));
+        scheduleHeader.getStyleClass().add("ticket-section-header");
+        VBox schedule = Ui.card(scheduleHeader, scheduleFields, salesScheduleError);
+        schedule.getStyleClass().add("ticket-configuration-card");
+
+        javafx.scene.control.Button add = Ui.secondary("+ Add Category", this::addCategoryRow);
+        add.setId("category-add");
+        HBox categoryHeader = new HBox(Ui.section("Ticket Categories"), Ui.grow(), add);
+        categoryHeader.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        categoryHeader.getStyleClass().add("ticket-section-header");
+        GridPane columns = new GridPane();
+        columns.setHgap(10); columns.setVgap(8);
+        columns.getStyleClass().add("ticket-category-header");
+        configureTicketColumns(columns);
+        columns.add(Ui.muted("Category Name"), 0, 0);
+        columns.add(Ui.muted("Price (₱)"), 1, 0);
+        columns.add(Ui.muted("Quantity"), 2, 0);
+        categoryRowsBox.setId("category-rows");
+        categoryError.setId("category-error");
+        VBox categoriesCard = Ui.card(categoryHeader, columns, categoryRowsBox, categoryError,
+                Ui.muted("Total ticket quantity cannot exceed the venue capacity."));
+        categoriesCard.getStyleClass().add("ticket-configuration-card");
+
+        VBox left = new VBox(16, schedule, categoriesCard);
+        left.setMinWidth(0);
+        VBox summary = Ui.card(Ui.section("Ticket Summary"),
+                summaryLine("Categories", summaryCategoryCount),
+                summaryLine("Total tickets", summaryTicketCount),
+                summaryLine("Sales open", summarySalesOpen));
+        summary.setId("ticket-summary");
+        summary.setPrefWidth(290); summary.setMinWidth(240);
+        summary.setMaxWidth(Double.MAX_VALUE);
+        summary.getStyleClass().add("ticket-configuration-card");
+
+        HBox wide = new HBox(18);
+        VBox responsive = new VBox();
+        Runnable relayout = () -> {
+            if (responsive.getWidth() < 900) {
+                wide.getChildren().clear();
+                summary.setPrefWidth(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
+                responsive.getChildren().setAll(left, summary);
+            } else {
+                responsive.getChildren().clear();
+                summary.setPrefWidth(290);
+                wide.getChildren().setAll(left, summary);
+                HBox.setHgrow(left, Priority.ALWAYS);
+                responsive.getChildren().setAll(wide);
+            }
+        };
+        responsive.widthProperty().addListener((o, a, b) -> relayout.run());
+        responsive.getChildren().setAll(left, summary);
+        addCategoryRow();
+        openTime.onChange(this::updateTicketSummary);
+        updateTicketSummary();
+        return responsive;
+    }
+
+    private static VBox labeled(String label, Node input) {
+        Label title = new Label(label); title.getStyleClass().add("field-label");
+        VBox box = new VBox(6, title, input); HBox.setHgrow(box, Priority.ALWAYS); return box;
+    }
+
+    private static HBox summaryLine(String name, Node value) {
+        HBox row = new HBox(12, Ui.value(name), Ui.grow(), value);
+        row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        row.getStyleClass().add("ticket-summary-line");
+        return row;
+    }
+
+    private void addCategoryRow() {
+        CategoryInputRow row = new CategoryInputRow(nextCategoryRowId++);
+        categoryRows.add(row);
+        categoryRowsBox.getChildren().add(row.view());
+        updateTicketSummary();
+        row.name.requestFocus();
+    }
+
+    private void updateTicketSummary() {
+        summaryCategoryCount.setText(Integer.toString(categoryRows.size()));
+        int total = 0;
+        for (CategoryInputRow row : categoryRows) {
+            try { if (!row.quantity.getText().isBlank()) total += Ui.whole(row.quantity.getText(), 0, Integer.MAX_VALUE, "Quantity"); }
+            catch (IllegalArgumentException ignored) { }
+        }
+        summaryTicketCount.setText(Integer.toString(total));
+        LocalDateTime start = salesOpen.value("Sales opening time");
+        summarySalesOpen.setText(start == null ? "Choose a sales opening date and time" : timeText(start));
+    }
+
+    private List<TicketCategory> readCategories(VenueReservation booking) {
+        categories.clear();
+        categoryError.setText(""); salesScheduleError.setText("");
+        LocalDateTime opens = salesOpen.value("Sales opening time");
+        if (opens == null) {
+            salesScheduleError.setText("Choose a sales opening date and time.");
+            throw new IllegalArgumentException("Choose a sales opening date and time.");
+        }
+        LocalDateTime closes = booking.date().atTime(booking.startTime()).minusMinutes(1);
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (CategoryInputRow row : categoryRows) {
+            row.error.setText("");
+            try {
+                String categoryName = Ui.required(row.name.getText(), "Category name");
+                if (!names.add(categoryName.toLowerCase(Locale.ROOT)))
+                    throw new IllegalArgumentException("Category names must be unique.");
+                BigDecimal price = Ui.amount(row.price.getText(), "Price");
+                if (price.signum() <= 0) throw new IllegalArgumentException("Price must be greater than zero.");
+                int quantity = Ui.whole(row.quantity.getText(), 1, Integer.MAX_VALUE, "Quantity");
+                categories.add(new TicketCategory(categoryName, price, quantity, opens, closes));
+            } catch (RuntimeException ex) {
+                row.error.setText(Ui.message(ex));
+                categoryError.setText("Fix the highlighted ticket category.");
+                throw new IllegalArgumentException("Fix the highlighted ticket category.");
+            }
+        }
+        if (categories.isEmpty()) {
+            categoryError.setText("Add at least one ticket category.");
+            throw new IllegalArgumentException("Add at least one ticket category.");
+        }
+        return List.copyOf(categories);
+    }
+
+    private final class CategoryInputRow {
+        private final TextField name = Ui.field("Category name");
+        private final TextField price = Ui.field("Price (₱)");
+        private final TextField quantity = Ui.field("Quantity");
+        private final Label error = Ui.errorLabel();
+        private final VBox box = new VBox(3);
+
+        CategoryInputRow(int index) {
+            String suffix = index == 0 ? "" : "-" + (index + 1);
+            name.setId("category-name" + suffix); price.setId("category-price" + suffix);
+            quantity.setId("category-quantity" + suffix); error.setId("category-row-error" + suffix);
+            name.textProperty().addListener((o, a, b) -> updateTicketSummary());
+            quantity.textProperty().addListener((o, a, b) -> updateTicketSummary());
+        }
+
+        Node view() {
+            javafx.scene.control.Button remove = Ui.secondary("Remove", () -> {
+                categoryRows.remove(this); categoryRowsBox.getChildren().remove(box); updateTicketSummary();
+            });
+            remove.setId("category-remove-" + name.getId());
+            GridPane fields = new GridPane(); fields.setHgap(10); fields.setVgap(4); configureTicketColumns(fields);
+            fields.add(name, 0, 0); fields.add(price, 1, 0); fields.add(quantity, 2, 0); fields.add(remove, 3, 0);
+            GridPane.setHgrow(name, Priority.ALWAYS); GridPane.setHgrow(price, Priority.ALWAYS);
+            GridPane.setHgrow(quantity, Priority.ALWAYS); GridPane.setHgrow(remove, Priority.ALWAYS);
+            box.getChildren().setAll(fields, error);
+            box.getStyleClass().add("ticket-category-row");
+            return box;
         }
     }
 
-    private static LocalDateTime parseSalesTime(String text, String label) {
-        try { return LocalDateTime.parse(Ui.required(text, label).replace(' ', 'T')); }
-        catch (java.time.format.DateTimeParseException ex) {
-            throw new IllegalArgumentException(label + ": enter YYYY-MM-DD HH:mm.");
+    private static void configureTicketColumns(GridPane grid) {
+        double[] widths = {46, 23, 18, 13};
+        for (double width : widths) {
+            javafx.scene.layout.ColumnConstraints column = new javafx.scene.layout.ColumnConstraints();
+            column.setPercentWidth(width); column.setHgrow(Priority.ALWAYS); column.setFillWidth(true);
+            grid.getColumnConstraints().add(column);
         }
     }
 
     private static String timeText(LocalDateTime value) {
-        return value == null ? "Default" : value.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT));
+        return value == null ? "Default" : value.format(DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", Locale.ENGLISH));
     }
 
     private void submit() {
@@ -212,9 +370,7 @@ final class CreateEventPage {
             int expected = Ui.whole(attendance.getText(), 1, venue.capacity(), "Expected attendance");
             Event.Visibility visibility = privateVisibility.isSelected() ? Event.Visibility.PRIVATE : Event.Visibility.PUBLIC;
             String accessKeyword = visibility == Event.Visibility.PRIVATE ? Ui.required(keyword.getText(), "Private event access keyword") : "";
-            List<TicketCategory> tickets = chosenPurpose == Event.Purpose.TICKETED_EVENT ? List.copyOf(categories) : List.of();
-            if (chosenPurpose == Event.Purpose.TICKETED_EVENT && tickets.isEmpty())
-                throw new IllegalArgumentException("Add at least one ticket category.");
+            List<TicketCategory> tickets = chosenPurpose == Event.Purpose.TICKETED_EVENT ? readCategories(booking) : List.of();
             CustomerWorkflowService.requireTicketsFitVenue(tickets, venue);
             EventDraft draft = new EventDraft(eventName, text, type.getValue(), chosenPurpose, visibility, booking.date(),
                     booking.startTime(), booking.endTime(), expected, venue, tickets);
@@ -239,7 +395,7 @@ final class CreateEventPage {
                 .append("\nEvent purpose: ").append(CustomerWorkflowService.displayPurpose(draft.purpose()))
                 .append("\nVisibility: ").append(draft.visibility())
                 .append("\nEvent date: ").append(draft.date())
-                .append("\nTime: ").append(draft.startTime()).append(" – ").append(draft.endTime())
+                .append("\nTime: ").append(Ui.time(draft.startTime())).append(" – ").append(Ui.time(draft.endTime()))
                 .append("\nExpected attendance: ").append(draft.expectedAttendance())
                 .append("\nVenue: ").append(draft.venue().name());
         for (TicketCategory category : draft.ticketCategories())
@@ -283,13 +439,13 @@ final class EditEventDialog {
             GridPane form = Ui.form();
             Ui.row(form, "Event name", name); Ui.row(form, "Description", description); Ui.row(form, "Event type", type);
             Ui.row(form, "Expected attendance", attendance); Ui.row(form, "Visibility", privateEvent); Ui.row(form, "Access keyword", keyword);
-            Ui.row(form, "Fixed schedule", new Label(event.venue().name() + " • " + event.date() + " • " + event.startTime() + "–" + event.endTime()));
+            Ui.row(form, "Fixed schedule", new Label(event.venue().name() + " • " + event.date() + " • " + Ui.time(event.startTime()) + "–" + Ui.time(event.endTime())));
             VBox content = new VBox(12, form);
             if (event.purpose() == Event.Purpose.TICKETED_EVENT) {
                 List<TicketType> prior = services.publishing().ticketTypes(event.id());
                 for (TicketType ticket : prior) addRow(ticket);
                 var add = Ui.secondary("Add ticket category", () -> addRow(null));
-                content.getChildren().addAll(Ui.section("Ticket setup"), Ui.muted("Use YYYY-MM-DD HH:mm for each sales window. Sold tickets remain protected."), ticketRows, add);
+                content.getChildren().addAll(Ui.section("Ticket setup"), Ui.muted("Choose a sales date and time with the calendar and AM/PM controls. Sold tickets remain protected."), ticketRows, add);
             }
             content.setPadding(new Insets(4));
             ScrollPane scroll = new ScrollPane(content);
@@ -354,16 +510,16 @@ final class EditEventDialog {
         private final TextField name = Ui.field("Category");
         private final TextField price = Ui.field("Price ₱");
         private final TextField quantity = Ui.field("Quantity");
-        private final TextField open = Ui.field("Sales open YYYY-MM-DD HH:mm");
-        private final TextField close = Ui.field("Sales close YYYY-MM-DD HH:mm");
+        private final SalesDateTimeInput open = new SalesDateTimeInput("edit-sales-open-" + rows.size(), null);
+        private final SalesDateTimeInput close = new SalesDateTimeInput("edit-sales-close-" + rows.size(), null);
         private final HBox box = new HBox(6);
 
         TicketRow(TicketType original) {
             this.original = original;
             if (original != null) {
                 name.setText(original.name()); price.setText(original.price().toPlainString()); quantity.setText(Integer.toString(original.quantity()));
-                if (original.salesStart() != null) open.setText(format(original.salesStart()));
-                if (original.salesDeadline() != null) close.setText(format(original.salesDeadline()));
+                open.setValue(original.salesStart());
+                close.setValue(original.salesDeadline());
             }
         }
 
@@ -382,8 +538,8 @@ final class EditEventDialog {
             BigDecimal amount = Ui.amount(price.getText(), "Ticket price");
             if (amount.signum() <= 0) throw new IllegalArgumentException("Paid ticket prices must be greater than zero.");
             int count = Ui.whole(quantity.getText(), original == null ? 1 : original.sold(), Integer.MAX_VALUE, "Ticket quantity");
-            LocalDateTime opens = parseOptional(open.getText(), "Sales opening time");
-            LocalDateTime closes = parseOptional(close.getText(), "Sales closing time");
+            LocalDateTime opens = open.value("Sales opening time");
+            LocalDateTime closes = close.value("Sales closing time");
             if ((opens == null) != (closes == null)) throw new IllegalArgumentException("Enter both sales opening and closing times.");
             if (opens == null && original == null) throw new IllegalArgumentException("New ticket categories need a sales opening and closing time.");
             String id = original == null ? UUID.randomUUID().toString() : original.id();
@@ -392,11 +548,5 @@ final class EditEventDialog {
             return new TicketType(id, event.id(), ticketName, detail, amount, count, sold, opens, closes);
         }
 
-        private static LocalDateTime parseOptional(String text, String label) {
-            if (text.isBlank()) return null;
-            try { return LocalDateTime.parse(text.trim().replace(' ', 'T')); }
-            catch (DateTimeParseException ex) { throw new IllegalArgumentException(label + ": enter YYYY-MM-DD HH:mm."); }
-        }
-        private static String format(LocalDateTime time) { return time.toString().replace('T', ' '); }
     }
 }

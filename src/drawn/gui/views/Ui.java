@@ -7,6 +7,7 @@ import drawn.model.event.VenueReservation;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.function.Consumer;
@@ -21,6 +22,8 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TableColumn;
@@ -30,11 +33,11 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.layout.HBox;
 import javafx.scene.Node;
 import javafx.scene.paint.Color;
 import javafx.scene.Scene;
@@ -45,6 +48,7 @@ import javafx.stage.Window;
 
 /** Shared presentation helpers: styled controls, tables, dialogs and text-to-value parsing. No business rules. */
 public final class Ui {
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
     /** Confirmation and notice popups; swapped out by the GUI smoke test so it can run unattended. */
     public interface Dialogs {
         boolean confirm(String header, String body);
@@ -53,6 +57,9 @@ public final class Ui {
     }
 
     private static Dialogs dialogs = new FxDialogs();
+
+    static String time(LocalTime time) { return CLOCK.format(time); }
+    public static String formatTime(LocalTime time) { return CLOCK.format(time); }
 
     private Ui() { }
 
@@ -211,7 +218,7 @@ public final class Ui {
         try {
             return LocalTime.parse(text.trim());
         } catch (DateTimeParseException ex) {
-            throw new IllegalArgumentException(fieldName + ": enter a valid time in HH:mm format.");
+            throw new IllegalArgumentException(fieldName + ": choose a valid time with AM or PM.");
         }
     }
 
@@ -416,7 +423,7 @@ final class BackNavigation {
 
 /** Small presentation helpers for customer-facing enum and time values. */
 final class CustomerText {
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH);
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
 
     private CustomerText() { }
 
@@ -433,7 +440,6 @@ final class CustomerText {
     }
 
     static String time(LocalTime time) { return TIME.format(time); }
-
     static String bookingStatus(VenueReservation.BookingStatus status) {
         return status == VenueReservation.BookingStatus.RESERVED || status == VenueReservation.BookingStatus.PENDING_PAYMENT
                 ? "Pending" : words(status);
@@ -472,5 +478,84 @@ final class CustomerText {
             case REJECTED -> "Declined";
             default -> "Pending";
         };
+    }
+}
+
+/** Explicit 12-hour clock control that converts to the existing LocalTime model. */
+final class ClockTimeInput extends HBox {
+    private final ComboBox<String> hour = new ComboBox<>();
+    private final ComboBox<String> minute = new ComboBox<>();
+    private final ComboBox<String> period = new ComboBox<>();
+
+    ClockTimeInput(LocalTime initial) {
+        super(5);
+        List<String> hours = new ArrayList<>();
+        for (int i = 1; i <= 12; i++) hours.add(String.format(Locale.ROOT, "%02d", i));
+        List<String> minutes = new ArrayList<>();
+        for (int i = 0; i < 60; i++) minutes.add(String.format(Locale.ROOT, "%02d", i));
+        hour.getItems().setAll(hours);
+        minute.getItems().setAll(minutes);
+        period.getItems().setAll("AM", "PM");
+        hour.setPromptText("Hour"); minute.setPromptText("Min"); period.setPromptText("AM/PM");
+        hour.setPrefWidth(72); minute.setPrefWidth(72); period.setPrefWidth(82);
+        hour.setAccessibleText("Hour"); minute.setAccessibleText("Minute"); period.setAccessibleText("AM or PM");
+        getChildren().setAll(hour, new Label(":"), minute, period);
+        setAlignment(Pos.CENTER_LEFT);
+        getStyleClass().add("time-input-row");
+        if (initial != null) setValue(initial);
+    }
+
+    void setIdPrefix(String id) {
+        setId(id);
+        hour.setId(id + "-hour"); minute.setId(id + "-minute"); period.setId(id + "-period");
+    }
+
+    LocalTime value() {
+        if (hour.getValue() == null || minute.getValue() == null || period.getValue() == null)
+            throw new IllegalArgumentException("Choose an hour, minute, and AM or PM.");
+        int h = Integer.parseInt(hour.getValue()) % 12;
+        if ("PM".equals(period.getValue())) h += 12;
+        return LocalTime.of(h, Integer.parseInt(minute.getValue()));
+    }
+
+    boolean isComplete() { return hour.getValue() != null && minute.getValue() != null && period.getValue() != null; }
+
+    void onChange(Runnable action) {
+        hour.valueProperty().addListener((o, a, b) -> action.run());
+        minute.valueProperty().addListener((o, a, b) -> action.run());
+        period.valueProperty().addListener((o, a, b) -> action.run());
+    }
+
+    void setValue(LocalTime value) {
+        int h = value.getHour();
+        hour.setValue(String.format(Locale.ROOT, "%02d", h % 12 == 0 ? 12 : h % 12));
+        minute.setValue(String.format(Locale.ROOT, "%02d", value.getMinute()));
+        period.setValue(h < 12 ? "AM" : "PM");
+    }
+}
+
+/** Calendar date plus an explicit 12-hour clock for ticket sales windows. */
+final class SalesDateTimeInput extends HBox {
+    private final DatePicker date = new DatePicker();
+    private final ClockTimeInput time;
+
+    SalesDateTimeInput(String id, LocalDateTime initial) {
+        super(6);
+        date.setId(id + "-date"); date.setPromptText("Select date"); date.getStyleClass().add("text-input");
+        time = new ClockTimeInput(initial == null ? null : initial.toLocalTime());
+        time.setIdPrefix(id + "-time");
+        if (initial != null) date.setValue(initial.toLocalDate());
+        setId(id); getChildren().setAll(date, time); getStyleClass().add("sales-date-time-input");
+    }
+
+    LocalDateTime value(String label) {
+        if (date.getValue() == null || !time.isComplete()) return null;
+        try { return date.getValue().atTime(time.value()); }
+        catch (IllegalArgumentException ex) { throw new IllegalArgumentException(label + ": " + ex.getMessage()); }
+    }
+
+    void setValue(LocalDateTime value) {
+        date.setValue(value == null ? null : value.toLocalDate());
+        if (value != null) time.setValue(value.toLocalTime());
     }
 }

@@ -34,7 +34,7 @@ final class ExploreEventsPage {
         Ui.column(table, "Event", Event::name);
         Ui.column(table, "Type", event -> Ui.label(event.type()));
         Ui.column(table, "Date", event -> String.valueOf(event.date()));
-        Ui.column(table, "Time", event -> event.startTime() + " – " + event.endTime());
+        Ui.column(table, "Time", event -> CustomerText.time(event.startTime()) + " – " + CustomerText.time(event.endTime()));
         Ui.column(table, "Venue", event -> event.venue().name());
         table.getSelectionModel().selectedItemProperty().addListener((o, old, event) -> showDetails(event));
 
@@ -115,7 +115,7 @@ final class EventDetailsView {
                 "Type", Ui.label(event.type()),
                 "Purpose", CustomerWorkflowService.displayPurpose(event.purpose()),
                 "Date", String.valueOf(event.date()),
-                "Time", event.startTime() + " – " + event.endTime(),
+                "Time", CustomerText.time(event.startTime()) + " – " + CustomerText.time(event.endTime()),
                 "Venue", event.venue().name(),
                 "Description", event.description()));
     }
@@ -126,7 +126,7 @@ final class EventDetailsView {
                 "Event purpose", CustomerWorkflowService.displayPurpose(event.purpose()),
                 "Visibility", Ui.label(event.visibility()),
                 "Event date", String.valueOf(event.date()),
-                "Time", event.startTime() + " – " + event.endTime(),
+                "Time", CustomerText.time(event.startTime()) + " – " + CustomerText.time(event.endTime()),
                 "Venue", event.venue().name(),
                 "Description", event.description(),
                 "Expected attendance", String.valueOf(event.expectedAttendance()),

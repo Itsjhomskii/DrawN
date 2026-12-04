@@ -318,8 +318,8 @@ final class MyEventsPage {
     }
 
         private void requestExtension(Event event) {
-        javafx.scene.control.TextField endTime = Ui.field("HH:mm, 24-hour clock");
-        endTime.setText(event.endTime().toString());
+        ClockTimeInput endTime = new ClockTimeInput(event.endTime());
+        endTime.setIdPrefix("extension-end-time");
         javafx.scene.control.Label error = Ui.errorLabel();
         javafx.scene.control.Label endLabel = new javafx.scene.control.Label("New End Time");
         endLabel.getStyleClass().add("dialog-field-label");
@@ -335,7 +335,7 @@ final class MyEventsPage {
                 .button("Submit Request", DrawNDialog.Kind.PRIMARY, d -> {
                     error.setText("");
                     try {
-                        LocalTime requestedEnd = Ui.time(endTime.getText(), "New end time");
+                        LocalTime requestedEnd = endTime.value();
                         submitted[0] = shell.services().venueExtensions()
                                 .request(shell.session().customer(), event.id(), requestedEnd);
                         d.close("submitted");
